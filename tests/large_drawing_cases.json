@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "sixth-intake-sheet",
+      "source": "水利类/第六届先进成图大赛水利类试题(1).pdf",
+      "source_sha256": "3b29dcefd6584014fc8d38407f0506c9bad3ef66fd89fd5ce8ef92112a951273",
+      "page": 1,
+      "rotation": 270,
+      "drawing_title": "进水口结构图",
+      "scope": "整张二维图纸准备，尚未生成完整模型或完成三维题目",
+      "reviewed_globals": {"source_unit":"cm","elevation_unit":"m","sheet":"A3","scale_denominator":300},
+      "views": [
+        {"id":"section-11","label":"1-1","crop":[0.045,0.03,0.535,0.58],"priority":3,"gaps":["曲线/曲面公式需高清核读","折断处真实长度不能从像素猜测"]},
+        {"id":"section-22","label":"2-2","crop":[0.045,0.60,0.55,0.965],"priority":4,"gaps":["小尺寸和重复槽口需逐项核读","与1-1投影关系待校核"]},
+        {"id":"upstream-elevation","label":"上游立面图","crop":[0.545,0.065,0.815,0.56],"priority":2,"gaps":["分段高程与重复构件跨视图关系待校核"]},
+        {"id":"section-33","label":"3-3","crop":[0.81,0.30,0.96,0.54],"priority":1,"gaps":["已有局部测试不等于整张布局已完成"]},
+        {"id":"section-44","label":"4-4","crop":[0.825,0.075,0.94,0.265],"priority":5,"gaps":["原生圆形外环/内孔材料HATCH尚未支持，不能用实心donut冒充"]}
+      ],
+      "unimplemented_full_sheet_gates": [
+        "原生曲边/圆环材料填充及内孔校核",
+        "跨视图尺寸与投影关系核验",
+        "多任务在同一图纸中的安全布局、合并与恢复",
+        "原题另含三维建模、剖切和渲染要求，当前插件尚未实现"
+      ],
+      "notes_crop": [0.585,0.585,0.985,0.985]
+    }
+  ]
+}

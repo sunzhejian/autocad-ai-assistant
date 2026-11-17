@@ -138,6 +138,8 @@ internal static class ModelBenchmark
             var image = args[1] == "-" ? null : Path.GetFullPath(args[1]);
             var patchBasePath = Environment.GetEnvironmentVariable("CADAI_BENCH_PATCH_BASE");
             var patchMode = !String.IsNullOrWhiteSpace(patchBasePath);
+            var reviewOnly = Environment.GetEnvironmentVariable("CADAI_BENCH_REVIEW_ONLY") == "1";
+            if (reviewOnly && (patchMode || image == null || streaming)) throw new Exception("Source review requires an image, no patch and no streaming.");
             if (patchMode && Environment.GetEnvironmentVariable("CADAI_BENCH_PATCH_TEXT_ONLY") == "1") image = null;
             report["source_image_sent"] = image != null;
             var basePlan = patchMode ? File.ReadAllText(patchBasePath) : null;
@@ -157,7 +159,14 @@ internal static class ModelBenchmark
             var warning = clientType.GetProperty("LastCompatibilityWarning");
             report["compatibility_warning"] = warning == null ? null : warning.GetValue(client, null);
             string plan;
-            if (patchMode)
+            if (reviewOnly)
+            {
+                plan = (string)assembly.GetType("AutoCAD.AI.Assistant.Services.CadPlanText", true).GetMethod("Extract").Invoke(null, new object[] { answer });
+                if (plan != null) throw new Exception("Analysis-only source review returned a drawing plan; nothing was executed.");
+                report["plan_origin"] = "model_source_review"; report["request_mode"] = "source_review_only";
+                File.WriteAllText(Path.ChangeExtension(args[2], ".review.txt"), answer, new UTF8Encoding(false));
+            }
+            else if (patchMode)
             {
                 var patchType = assembly.GetType("AutoCAD.AI.Assistant.Services.CadPlanPatch", true);
                 var access = BindingFlags.Static | BindingFlags.NonPublic;
@@ -175,7 +184,7 @@ internal static class ModelBenchmark
                 report["plan_origin"] = "model_full_plan"; report["request_mode"] = "drawing";
             }
             report["plan"] = plan;
-            report["validation"] = plan == null ? (image == null ? null : "No plan") : assembly.GetType("AutoCAD.AI.Assistant.Services.CadPlanValidator", true)
+            report["validation"] = plan == null ? (image == null || reviewOnly ? null : "No plan") : assembly.GetType("AutoCAD.AI.Assistant.Services.CadPlanValidator", true)
                 .GetMethod("Validate").Invoke(null, new object[] { plan });
             if (plan != null) File.WriteAllText(Path.ChangeExtension(args[2], ".plan.json"), plan, new UTF8Encoding(false));
             report["success"] = !String.IsNullOrWhiteSpace(answer) && report["validation"] == null;

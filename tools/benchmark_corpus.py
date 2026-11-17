@@ -420,7 +420,7 @@ def main():
             raise ValueError('Model helper compilation failed')
         env = dict(os.environ, CADAI_BENCH_MODEL=args.model, CADAI_BENCH_STREAM='0',
                    CADAI_BENCH_DETAILS='1' if args.detailed_images else '0')
-        env = {k:v for k,v in env.items() if k.lower() not in {'cadai_bench_reasoning','cadai_bench_patch_base','cadai_bench_patch_text_only'}}
+        env = {k:v for k,v in env.items() if k.lower() not in {'cadai_bench_reasoning','cadai_bench_patch_base','cadai_bench_patch_text_only','cadai_bench_review_only'}}
         report['status'] = 'preflight'
         save(run / 'report.json', report)
         report['native_preflight'] = native_preflight(run, plugin, identity, env)
