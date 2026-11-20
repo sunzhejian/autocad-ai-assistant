@@ -46,6 +46,7 @@ internal static class RegressionTests
             TestDimensionSizeSemantics();
             TestGeometryReferences();
             TestDimensionAnchors();
+            TestExecutionPrep();
             TestPlanPatches();
             TestPatchClient().GetAwaiter().GetResult();
             TestReferenceRepair().GetAwaiter().GetResult();
@@ -80,6 +81,52 @@ internal static class RegressionTests
             ShortcutCatalog.FlushAsync().Wait(5000); DiagnosticsLog.FlushAsync().Wait(5000);
             Directory.Delete(folder, true);
         }
+    }
+
+    private static void TestExecutionPrep()
+    {
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", "1:100" } }) == 100, "frame scale parses 1:100");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", "1∶100" } }) == 100, "frame scale accepts ratio colon U+2236");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", "1：100" } }) == 100, "frame scale accepts fullwidth colon");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", " 1 : 100 " } }) == 100, "frame scale ignores surrounding and inner spaces");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", "100" } }) == 100, "frame scale accepts plain magnification");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", "2:1" } }) == 0.5, "frame scale supports enlargement ratios");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object>()) == 1.0, "missing frame scale keeps 1:1");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", "abc" } }) == 1.0, "invalid frame scale keeps 1:1");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", "0:100" } }) == 1.0, "zero front ratio keeps 1:1");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", "1:0" } }) == 1.0, "zero back ratio keeps 1:1");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", "-5" } }) == 1.0, "negative frame scale keeps 1:1");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", "1:100000" } }) == 2000, "frame scale clamps extreme magnification");
+        Check(CadExecutionPrep.FrameScale(new Dictionary<string, object> { { "scale", "1:0.05" } }) == 0.2, "frame scale clamps extreme reduction");
+
+        var root = (Dictionary<string, object>)Json.DeserializeObject(Plan(
+            "{\"type\":\"dimlinear\"},{\"type\":\"dimangular\"},{\"type\":\"dim\"}," +
+            "{\"type\":\"block\",\"name\":\"b\",\"commands\":[{\"type\":\"dimaligned\"},{\"type\":\"line\"}]}"));
+        var commands = (object[])root["commands"];
+        CadExecutionPrep.PrepareDimensionUnits(commands, 0.1);
+        var first = (Dictionary<string, object>)commands[0];
+        var angular = (Dictionary<string, object>)commands[1];
+        var alias = (Dictionary<string, object>)commands[2];
+        var block = (Dictionary<string, object>)commands[3];
+        var nested = (object[])block["commands"];
+        var nestedDim = (Dictionary<string, object>)nested[0];
+        var nestedLine = (Dictionary<string, object>)nested[1];
+        Check(Convert.ToDouble(first["_dimensionFactor"]) == 0.1, "linear dimension receives inverse source unit factor");
+        Check(Convert.ToDouble(angular["_dimensionFactor"]) == 1, "angular dimension is unit independent");
+        Check(Convert.ToDouble(alias["_dimensionFactor"]) == 0.1, "legacy dim alias receives the same factor");
+        Check(Convert.ToDouble(nestedDim["_dimensionFactor"]) == 0.1, "block-local dimension receives the factor");
+        Check(!nestedLine.ContainsKey("_dimensionFactor"), "geometry does not receive a dimension factor");
+
+        CadExecutionPrep.PrepareLinetypes(commands, 7);
+        Check(nestedLine.ContainsKey("_linetypeFactor") && Convert.ToDouble(nestedLine["_linetypeFactor"]) == 7,
+            "block-local geometry receives the linetype factor");
+        Check(!first.ContainsKey("_linetypeFactor"), "dimension does not receive a linetype factor");
+        var top = (Dictionary<string, object>)Json.DeserializeObject("{\"type\":\"circle\"}");
+        CadExecutionPrep.PrepareLinetypes(new object[] { top }, 7);
+        Check(Convert.ToDouble(top["_linetypeFactor"]) == 7, "top-level geometry receives the linetype factor");
+        var text = (Dictionary<string, object>)Json.DeserializeObject("{\"type\":\"text\"}");
+        CadExecutionPrep.PrepareLinetypes(new object[] { text }, 7);
+        Check(!text.ContainsKey("_linetypeFactor"), "text does not receive a linetype factor");
     }
 
     private static void TestSettingsRecovery(string folder)

@@ -90,9 +90,9 @@ namespace AutoCAD.AI.Assistant.Services
                         if (automaticScale > 0) database.Dimscale = automaticScale;
                         var automaticLinetypeScale = CadPlanQuality.SuggestLinetypeScale(root);
                         if (automaticLinetypeScale > 0)
-                            PrepareLinetypes(commands, automaticLinetypeScale / Math.Max(1e-9, database.Ltscale));
+                            CadExecutionPrep.PrepareLinetypes(commands, automaticLinetypeScale / Math.Max(1e-9, database.Ltscale));
                         var unit = root.ContainsKey("sourceUnit") ? Convert.ToString(root["sourceUnit"]) : "mm";
-                        PrepareDimensionUnits(commands, 1.0 / CadPlanQuality.UnitFactor(unit));
+                        CadExecutionPrep.PrepareDimensionUnits(commands, 1.0 / CadPlanQuality.UnitFactor(unit));
                         ExecuteCommands(commands, transaction, database, table, space, layerTable, layers, ref created, ref applied, errors, receipt, "");
                         using (var finalStyle = database.GetDimstyleData())
                             if (ApplyModelDimensionSizes(finalStyle, prepared.FinalModelDimensionSizes)) database.SetDimstyleData(finalStyle);
@@ -444,7 +444,7 @@ namespace AutoCAD.AI.Assistant.Services
                 default: width = 420; height = 297; break;
             }
 
-            var factor = FrameScale(command);
+            var factor = CadExecutionPrep.FrameScale(command);
             width *= factor;
             height *= factor;
 
@@ -534,36 +534,6 @@ namespace AutoCAD.AI.Assistant.Services
             created += 7;
             ApplySheetScale(transaction, database, factor);
             return created;
-        }
-
-        /// <summary>解析出图比例：支持 1:100、1∶100、100；返回放大倍数。</summary>
-        private static double FrameScale(Dictionary<string, object> command)
-        {
-            var raw = Text(command, "scale").Replace(" ", string.Empty)
-                .Replace("：", ":").Replace("∶", ":");
-            if (raw.Length == 0) return 1.0;
-
-            var colon = raw.IndexOf(':');
-            if (colon > 0)
-            {
-                double front;
-                double back;
-                if (!double.TryParse(raw.Substring(0, colon), NumberStyles.Float, CultureInfo.InvariantCulture, out front)) return 1.0;
-                if (!double.TryParse(raw.Substring(colon + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out back)) return 1.0;
-                if (front <= 0 || back <= 0) return 1.0;
-                return ClampScale(back / front);
-            }
-
-            double value;
-            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && value > 0) return ClampScale(value);
-            return 1.0;
-        }
-
-        private static double ClampScale(double value)
-        {
-            if (value < 0.2) return 0.2;
-            if (value > 2000) return 2000;
-            return value;
         }
 
         /// <summary>图框按比例放大后，同步标注与线型比例，避免 1:100 图形中的标注文字过小。</summary>
@@ -1277,30 +1247,6 @@ namespace AutoCAD.AI.Assistant.Services
             {
                 dimension.Color = Color.FromColorIndex(ColorMethod.ByAci, 30);
                 dimension.DimensionText = "<>（估）";
-            }
-        }
-
-        private static void PrepareDimensionUnits(object[] commands, double factor)
-        {
-            foreach (Dictionary<string, object> c in commands)
-            {
-                var type = Text(c, "type").ToLowerInvariant();
-                if (type == "block") PrepareDimensionUnits((object[])c["commands"], factor);
-                else if (type.StartsWith("dim", StringComparison.Ordinal)) c["_dimensionFactor"] = type == "dimangular" ? 1 : factor;
-            }
-        }
-
-        private static void PrepareLinetypes(object[] commands, double factor)
-        {
-            foreach (Dictionary<string, object> command in commands)
-            {
-                var type = Text(command, "type").ToLowerInvariant();
-                switch (type)
-                {
-                    case "line": case "polyline": case "rect": case "rectangle": case "ngon": case "polygon":
-                    case "circle": case "arc": case "ellipse": case "spline":
-                        command["_linetypeFactor"] = factor; break;
-                }
             }
         }
 
