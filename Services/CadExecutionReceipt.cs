@@ -21,6 +21,11 @@ namespace AutoCAD.AI.Assistant.Services
         private int _readbackCompared;
         private int _readbackSkipped;
         private bool _readbackDone;
+        private bool _nativeChecksPassed = true;
+        private string _executionState = "committed";
+        private string _errorStage = "";
+        private string _errorCode = "";
+        private string _errorPath = "";
         public int Dimensions { get; private set; }
         public int Hatches { get; private set; }
         public int ObjectCount { get { return _records.Count; } }
@@ -471,6 +476,13 @@ namespace AutoCAD.AI.Assistant.Services
                 default: throw new InvalidOperationException("未知标注长度变量：" + name);
             }
         }
+        /// <summary>借鉴 OpenCADStudio（仅思想）：记录失败阶段/错误码/路径与执行状态；读回失败时原生校核本身已通过。</summary>
+        public void MarkFailure(string stage, string code, string path, string state)
+        {
+            _errorStage = stage; _errorCode = code; _errorPath = path ?? "";
+            _executionState = state;
+            _nativeChecksPassed = stage == "readback";
+        }
         public string Save(string plan, string name)
         {
             try
@@ -482,7 +494,10 @@ namespace AutoCAD.AI.Assistant.Services
                     hash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(plan))).Replace("-", "").ToLowerInvariant();
                 File.WriteAllText(path, new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Serialize(new {
                     schema = 1, utc = DateTime.UtcNow.ToString("o"), drawing = Path.GetFileName(name), plan_sha256 = hash,
-                    native_checks_passed = true, source_accuracy_verified = false,
+                    native_checks_passed = _nativeChecksPassed, source_accuracy_verified = false,
+                    execution_state = _executionState, error_stage = _errorStage, error_code = _errorCode, error_path = _errorPath,
+                    retryable = _executionState != "committed",
+                    precheck_scope = new { guarantees = CadPlanError.PrecheckGuarantees(), runtime_only = CadPlanError.PrecheckRuntimeOnly() },
                     readback_checks_passed = _readbackDone && _readbackMismatches.Count == 0,
                     readback_scope = "post_commit_entity_reread_vs_plan",
                     readback_compared = _readbackCompared, readback_skipped = _readbackSkipped,

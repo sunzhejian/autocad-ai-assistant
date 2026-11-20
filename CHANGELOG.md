@@ -1,5 +1,13 @@
 # 更新记录
 
+## 1.6.9 — 2026-11-20
+
+- 借鉴 OpenCADStudio 结构化错误思想（GPL，仅借鉴思想、不抄代码）：新增纯逻辑 `CadPlanError`，预检/补丁/执行失败文案逐字保留，仅附加符号错误码、指令路径（"第 N(.M) 条"/补丁"N.field"）、字段与阶段；可重试分类只有 committed 不可重试，not_executed/rolled_back 均允许修正后重试。无法识别的明细回落 plan_invalid/patch_invalid，不臆造分类。
+- `CadPlanValidator.ValidateDetailed` 逐条投影 ValidateAll（文案一字不改）；`CadPlanPatch.TryApply` 成功结果与 Apply 完全一致，失败额外输出结构化错误；旧接口与全部既有文案不变。
+- 回执新增 `execution_state`/`error_stage`/`error_code`/`error_path`/`retryable` 与 `precheck_scope` 能力边界声明（guarantees=本地预检能保证的结构/静态范围，runtime_only=只能由原生执行与提交后读回核验的范围）；执行中止记 not_executed（native_checks_passed=false），读回失配记 rolled_back 且 native_checks_passed 保持 true——原生校核本身已通过，两者不混淆。
+- 面板与 AI 修正循环本批尚未消费结构化错误，如实声明留下一批。
+- 先红后绿：新增 32 项离线用例在旧代码编译失败后实现转绿，离线回归 421→453 项；原生 76→79 项（committed 回执字段与预检边界、执行中止回执阶段/错误码/路径/可重试、读回失配回执 rolled_back）在 1.6.9 DLL 全部通过。原生首跑修正一处断言：执行器创建期异常带"第 N 条（type）："前缀，error_path 应为 "1" 而非空；执行器行为首跑即正确，未放宽判定。见[本轮记录](docs/quality-1.6.9-2026-11-20.md)。
+
 ## 1.6.8 — 2026-11-20
 
 - 借鉴 OpenCADStudio run 回执 `unconsumed` 思想（GPL，仅借鉴思想、不抄代码）：多给的字段要报告而不是静默丢弃。新增纯逻辑 `CadPlanUnconsumed`，按类型白名单收集未消费字段——拼错（raduis）、跨类型（line 带 radius）、根级元数据均按"第 N 条（type）/根级：未消费字段 X"报告，块内用 prefix.N 路径，下划线注入键跳过，字段名大小写与执行器一致；仅警告不阻断，预检规则不变。

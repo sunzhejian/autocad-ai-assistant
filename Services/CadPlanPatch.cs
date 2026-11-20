@@ -226,6 +226,13 @@ namespace AutoCAD.AI.Assistant.Services
             return next;
         }
 
+        /// <summary>借鉴 OpenCADStudio（仅思想）：Try 模式包装 Apply，失败返回结构化错误，文案与 Apply 逐字一致。</summary>
+        internal static bool TryApply(string original, string patchJson, out string result, out CadPlanError error)
+        {
+            try { result = Apply(original, patchJson); error = null; return true; }
+            catch (Exception ex) { result = null; error = CadPlanError.FromPatchMessage(ex.Message); return false; }
+        }
+
         private static bool Allowed(string type, string field)
         {
             if (type == "line" || type == "polyline") return field == "dashLength";

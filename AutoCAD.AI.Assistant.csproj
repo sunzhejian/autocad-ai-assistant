@@ -81,6 +81,7 @@
     <Compile Include="Services\CadReadbackCheck.cs" />
     <Compile Include="Services\CadGeometryReferences.cs" />
     <Compile Include="Services\CadPlanUnconsumed.cs" />
+    <Compile Include="Services\CadPlanError.cs" />
     <Compile Include="Services\CadPlanBudget.cs" />
     <Compile Include="Services\CadDimensionAnchors.cs" />
     <Compile Include="Services\CadPlanPatch.cs" />

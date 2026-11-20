@@ -111,6 +111,9 @@ namespace AutoCAD.AI.Assistant.Services
                         database.Insunits = previousUnits;
                         foreach (var variable in previousVariables)
                             try { AcApplication.SetSystemVariable(variable.Key, variable.Value); } catch { }
+                        var failure = CadPlanError.FromExecutionMessage(ex.Message);
+                        receipt.MarkFailure("execution", failure.Code, failure.Path, "not_executed");
+                        LastReceiptPath = receipt.Save(json, document.Name);
                         message = "整批绘图已回滚：" + ex.Message;
                         return null;
                     }
@@ -139,6 +142,7 @@ namespace AutoCAD.AI.Assistant.Services
                     database.Insunits = previousUnits;
                     foreach (var variable in previousVariables)
                         try { AcApplication.SetSystemVariable(variable.Key, variable.Value); } catch { }
+                    receipt.MarkFailure("readback", "readback_mismatch", CadPlanError.ExtractPath(readbackMismatches[0]), "rolled_back");
                     LastReceiptPath = receipt.Save(json, document.Name);
                     var shown = new List<string>();
                     for (var i = 0; i < readbackMismatches.Count && i < 3; i++) shown.Add(readbackMismatches[i]);

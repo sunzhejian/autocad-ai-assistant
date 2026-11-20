@@ -61,6 +61,7 @@ internal static class RegressionTests
             TestHatchBoundaries();
             TestMaterialLeaders();
             TestPlanUnconsumed();
+            TestPlanErrors();
             foreach (var fixture in Directory.GetFiles("tests/fixtures", "*.json"))
             {
                 var plan = File.ReadAllText(fixture, Encoding.UTF8);
@@ -1086,6 +1087,98 @@ internal static class RegressionTests
             var expected = Path.GetFileName(fixture) == "hebei-earth-dam-reviewed.json" ? 2 : 0;
             Check(warnings.Count == expected, "unconsumed saved fixture " + Path.GetFileNameWithoutExtension(fixture));
         }
+    }
+
+    private static void TestPlanErrors()
+    {
+        // 借鉴 OpenCADStudio（仅思想）：符号错误码 + 指令路径 + 可重试分类，文案逐字保留。
+        var nested = CadPlanError.FromPrecheckMessage("第 2.1 条（circle）：缺少 radius。");
+        Check(nested.Path == "2.1" && nested.Code == "missing_field" && nested.Field == "radius"
+            && nested.Message == "第 2.1 条（circle）：缺少 radius。" && nested.Stage == "precheck"
+            && nested.ExecutionState == "not_executed" && nested.Retryable, "precheck error keeps verbatim message with code/path/field");
+        var root = CadPlanError.FromPrecheckMessage("缺少 commands 数组。");
+        Check(root.Path == "" && root.Code == "missing_commands" && root.Field == "commands", "root precheck error has empty path");
+        Check(CadPlanError.FromPrecheckMessage("绘图指令不是合法 JSON：意外字符").Code == "invalid_json", "invalid json classified");
+        var unknownType = CadPlanError.FromPrecheckMessage("第 1 条：缺少或未知 type：crcle");
+        Check(unknownType.Code == "unknown_type" && unknownType.Field == "type" && unknownType.Path == "1", "unknown type classified");
+        Check(CadPlanError.FromPrecheckMessage("第 3 条：预计新建图元超过 5000，连续线段优先改用polyline。请分批处理或简化重复结构，保留关键轮廓和源图尺寸；尚未进入CAD执行。").Code == "budget_exceeded"
+            && CadPlanError.FromPrecheckMessage("指令总数（含块内部）超过上限 400。").Code == "budget_exceeded", "budget errors classified with and without path");
+        Check(CadPlanError.FromPrecheckMessage("第 1 条（circle）：radius 必须是正数。").Code == "invalid_number"
+            && CadPlanError.FromPrecheckMessage("第 1 条（circle）：radius 必须是正数。").Field == "radius", "invalid number classified");
+        var range = CadPlanError.FromPrecheckMessage("第 1 条（ngon）：sides 应为 3–128 之间的整数。");
+        Check(range.Code == "out_of_range" && range.Field == "sides"
+            && CadPlanError.FromPrecheckMessage("dashLength超出允许的模型长度范围。").Field == "dashLength", "out of range classified");
+        var points = CadPlanError.FromPrecheckMessage("第 1 条（spline）：spline 至少需要 3 个点。");
+        Check(points.Code == "invalid_points" && points.Field == "points"
+            && CadPlanError.FromPrecheckMessage("center 坐标格式应为 [x,y]。").Field == "center", "point shape errors classified");
+        Check(CadPlanError.FromPrecheckMessage("未知填充材料：混凝土X").Code == "unknown_material"
+            && CadPlanError.FromPrecheckMessage("第 1 条：材料引线的 material 未知。").Code == "unknown_material", "unknown material classified");
+        Check(CadPlanError.FromPrecheckMessage("不支持的绘图变量：FOO").Code == "unknown_variable"
+            && CadPlanError.FromPrecheckMessage("不支持的绘图变量：FOO").Field == "name", "unknown variable classified");
+        Check(CadPlanError.FromPrecheckMessage("pointSpacing不能与spacing或scale混用，请只指定面积等效点距。").Code == "conflicting_fields"
+            && CadPlanError.FromPrecheckMessage("材料与 pattern 不一致，请仅指定 material 或使用对应预设。").Code == "conflicting_fields", "conflicting fields classified");
+        Check(CadPlanError.FromPrecheckMessage("pointSpacing仅用于hatch的面积等效点距。").Code == "unsupported_value"
+            && CadPlanError.FromPrecheckMessage("size 仅支持 A0–A4。").Field == "size", "unsupported value classified");
+        Check(CadPlanError.FromPrecheckMessage("圆弧段端点不能重合。").Code == "degenerate_geometry"
+            && CadPlanError.FromPrecheckMessage("圆环要求 0 ≤ innerDiameter < outerDiameter。").Code == "degenerate_geometry", "degenerate geometry classified");
+        Check(CadPlanError.FromPrecheckMessage("块“b”尚未定义，需先输出 block 指令。").Code == "unknown_block"
+            && CadPlanError.FromPrecheckMessage("重复定义块：b").Code == "duplicate_block", "block definition errors classified");
+        Check(CadPlanError.FromPrecheckMessage("closed 必须为布尔值。").Code == "invalid_type"
+            && CadPlanError.FromPrecheckMessage("角度标注 position 必须位于两射线之间的小角扇区。").Code == "invalid_geometry", "type and geometry constraint errors classified");
+        var fallback = CadPlanError.FromPrecheckMessage("某个前所未见的错误。");
+        Check(fallback.Code == "plan_invalid" && fallback.Path == "" && fallback.Message == "某个前所未见的错误。", "unrecognized precheck detail falls back to plan_invalid");
+
+        var badPlan = Plan("{\"type\":\"circle\",\"center\":[0,0],\"radius\":5},{\"type\":\"circle\",\"center\":[0,0]}");
+        var plain = CadPlanValidator.ValidateAll(badPlan);
+        var detailed = CadPlanValidator.ValidateDetailed(badPlan);
+        var verbatim = plain.Count == detailed.Count && plain.Count > 0;
+        for (var i = 0; verbatim && i < plain.Count; i++) verbatim = plain[i] == detailed[i].Message;
+        Check(verbatim && detailed[0].Path == "2" && detailed[0].Code == "missing_field" && detailed[0].Field == "radius",
+            "ValidateDetailed projects ValidateAll verbatim with structured codes");
+        Check(CadPlanValidator.ValidateDetailed(Plan("{\"type\":\"circle\",\"center\":[0,0],\"radius\":5}")).Count == 0
+            && CadPlanValidator.Validate(badPlan) == string.Join("\n", plain.ToArray()), "valid plan has no detailed errors and legacy text unchanged");
+
+        var stale = CadPlanError.FromPatchMessage("4.height 期望 25，实际 30，拒绝应用过期补丁。");
+        Check(stale.Code == "patch_expected_mismatch" && stale.Path == "4" && stale.Field == "height"
+            && stale.Stage == "patch" && stale.ExecutionState == "not_executed" && stale.Retryable, "patch expected mismatch carries path and field");
+        Check(CadPlanError.FromPatchMessage("原计划哈希已改变，拒绝应用过期补丁。").Code == "patch_base_mismatch", "patch base mismatch classified");
+        var notAllowed = CadPlanError.FromPatchMessage("样式补丁不允许修改 circle.radius");
+        Check(notAllowed.Code == "patch_field_not_allowed" && notAllowed.Field == "radius" && notAllowed.Path == "", "patch forbidden field classified");
+        Check(CadPlanError.FromPatchMessage("command路径不存在。").Code == "patch_path_not_found", "patch path errors classified");
+        var unsupportedPatch = CadPlanError.FromPatchMessage("补丁包含未支持的字段：foo");
+        Check(unsupportedPatch.Code == "patch_unsupported_field" && unsupportedPatch.Field == "foo", "patch unsupported field classified");
+        Check(CadPlanError.FromPatchMessage("补丁没有明确修改项。").Code == "patch_invalid", "unrecognized patch detail falls back to patch_invalid");
+
+        var native = CadPlanError.FromExecutionMessage("原生标注与计划读数不一致：第 2 条，实际=5，计划=10");
+        Check(native.Code == "native_check_failed" && native.Path == "2" && native.Stage == "execution" && native.ExecutionState == "not_executed",
+            "native check failure classified with command path");
+        Check(CadPlanError.FromExecutionMessage("图层创建失败").Code == "execution_error"
+            && CadPlanError.FromExecutionMessage("图层创建失败").Path == "", "other execution failures classified without path");
+        Check(CadPlanError.ExtractPath("第 1.2 条：x") == "1.2" && CadPlanError.ExtractPath("4.height 期望 25") == "4"
+            && CadPlanError.ExtractPath("无路径") == "" && CadPlanError.ExtractPath(null) == "", "command path extraction handles both formats");
+        Check(!new CadPlanError("x", "", "", "", "execution", "committed").Retryable
+            && new CadPlanError("x", "", "", "", "execution", "unknown").Retryable
+            && new CadPlanError("x", "", "", "", "execution", "rolled_back").Retryable, "only committed state is non-retryable");
+        var guarantees = CadPlanError.PrecheckGuarantees();
+        var runtimeOnly = CadPlanError.PrecheckRuntimeOnly();
+        Check(guarantees.Length > 0 && runtimeOnly.Length > 0, "precheck scope declarations are non-empty");
+        Check(string.Join("\n", guarantees).Contains("预算") && string.Join("\n", runtimeOnly).Contains("读回"),
+            "precheck scope separates structural guarantees from native-only checks");
+
+        var original = Plan("{\"type\":\"text\",\"position\":[0,0],\"height\":3,\"content\":\"A\"}");
+        var goodPatch = Json.Serialize(new { base_sha256 = CadPlanPatch.Hash(original), updates = new[] {
+            new Dictionary<string, object> { { "command", "1" }, { "fields", new Dictionary<string, object> { { "height", 5 } } },
+                { "expected", new Dictionary<string, object> { { "height", 3 } } } } } });
+        string applied; CadPlanError patchError;
+        Check(CadPlanPatch.TryApply(original, goodPatch, out applied, out patchError) && patchError == null
+            && applied == CadPlanPatch.Apply(original, goodPatch), "TryApply success matches Apply exactly");
+        var badPatch = Json.Serialize(new { base_sha256 = CadPlanPatch.Hash(original), updates = new[] {
+            new Dictionary<string, object> { { "command", "1" }, { "fields", new Dictionary<string, object> { { "height", 5 } } },
+                { "expected", new Dictionary<string, object> { { "height", 2 } } } } } });
+        var rejected = !CadPlanPatch.TryApply(original, badPatch, out applied, out patchError);
+        Check(rejected && applied == null && patchError != null && patchError.Code == "patch_expected_mismatch"
+            && patchError.Path == "1" && patchError.Field == "height"
+            && patchError.Message == "1.height 期望 2，实际 3，拒绝应用过期补丁。", "TryApply failure returns structured error with verbatim message");
     }
 
     private static void TestCache(string folder)

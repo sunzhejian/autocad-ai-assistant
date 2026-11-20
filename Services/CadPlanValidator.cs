@@ -32,6 +32,14 @@ namespace AutoCAD.AI.Assistant.Services
             return errors;
         }
 
+        /// <summary>借鉴 OpenCADStudio（仅思想）：ValidateAll 的结构化投影，文案逐字一致，旧接口不变。</summary>
+        public static List<CadPlanError> ValidateDetailed(string json)
+        {
+            var errors = new List<CadPlanError>();
+            foreach (var message in ValidateAll(json)) errors.Add(CadPlanError.FromPrecheckMessage(message));
+            return errors;
+        }
+
         private static void ValidateCore(string json, List<string> errors)
         {
             var serializer = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };

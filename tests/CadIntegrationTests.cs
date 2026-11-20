@@ -181,6 +181,7 @@ public sealed class CadIntegrationTests
         VerifyPlanPatch();
         VerifyDashLengths();
         VerifyUnconsumedFields();
+        VerifyErrorReceipts();
         countBeforeFailure = Count();
         var commands = new List<string>();
         for (var i = 0; i < 400; i++) commands.Add("{\"type\":\"circle\",\"center\":[" + (i * 20) + ",2000],\"radius\":5}");
@@ -260,6 +261,53 @@ public sealed class CadIntegrationTests
         receipt = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(LastReceipt));
         Check(clean != null && ((System.Collections.ArrayList)receipt["unconsumed_fields"]).Count == 0,
             "clean plan receipt unconsumed_fields is empty");
+    }
+
+    private static void VerifyErrorReceipts()
+    {
+        // 借鉴 OpenCADStudio（仅思想）：回执携带执行状态/错误阶段/错误码/路径与可重试分类。
+        var before = Count();
+        var ok = Run("{\"commands\":[{\"type\":\"circle\",\"center\":[0,0],\"radius\":5}]}");
+        var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(LastReceipt));
+        var scope = (Dictionary<string, object>)data["precheck_scope"];
+        Check(ok != null && Count() == before + 1
+            && Convert.ToString(data["execution_state"]) == "committed" && !Convert.ToBoolean(data["retryable"])
+            && Convert.ToString(data["error_stage"]) == "" && Convert.ToString(data["error_code"]) == "" && Convert.ToString(data["error_path"]) == ""
+            && ((System.Collections.ArrayList)scope["guarantees"]).Count > 0
+            && ((System.Collections.ArrayList)scope["runtime_only"]).Count > 0,
+            "committed receipt reports execution_state, empty error fields and precheck scope");
+        before = Count();
+        // 默认层为 Continuous，dashLength 在创建期被原生线型检查拒绝，整批中止。
+        var failed = Run("{\"commands\":[{\"type\":\"line\",\"points\":[[0,0],[100,0]],\"dashLength\":10}]}");
+        data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(LastReceipt));
+        Check(failed == null && Count() == before
+            && Convert.ToString(data["execution_state"]) == "not_executed"
+            && Convert.ToString(data["error_stage"]) == "execution"
+            && Convert.ToString(data["error_code"]) == "execution_error"
+            && Convert.ToString(data["error_path"]) == "1"
+            && Convert.ToBoolean(data["retryable"]) && !Convert.ToBoolean(data["native_checks_passed"]),
+            "execution failure receipt reports stage, code and retryable not_executed state");
+        var db = AcApplication.DocumentManager.MdiActiveDocument.Database;
+        var type = Assembly.LoadFrom(Environment.GetEnvironmentVariable("CADAI_PLUGIN_DLL"))
+            .GetType("AutoCAD.AI.Assistant.Services.CadExecutionReceipt", true);
+        var plan = "{\"commands\":[{\"type\":\"circle\",\"center\":[0,0],\"radius\":5}]}";
+        var command = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(
+            "{\"type\":\"circle\",\"center\":[0,0],\"radius\":5}");
+        string path;
+        using (var instance = (IDisposable)Activator.CreateInstance(type, new object[] { db }))
+        {
+            type.GetMethod("Begin").Invoke(instance, new object[] { "1", command });
+            type.GetMethod("MarkFailure").Invoke(instance, new object[] { "readback", "readback_mismatch", "1", "rolled_back" });
+            path = (string)type.GetMethod("Save").Invoke(instance, new object[] { plan, "error-receipt-test.dwg" });
+        }
+        data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(path));
+        Check(Convert.ToString(data["execution_state"]) == "rolled_back"
+            && Convert.ToString(data["error_stage"]) == "readback"
+            && Convert.ToString(data["error_code"]) == "readback_mismatch"
+            && Convert.ToString(data["error_path"]) == "1"
+            && Convert.ToBoolean(data["retryable"])
+            && Convert.ToBoolean(data["native_checks_passed"]) && !Convert.ToBoolean(data["readback_checks_passed"]),
+            "readback failure receipt keeps native checks passed and marks rolled_back retryable");
     }
 
     private static void VerifyPlanPatch()
