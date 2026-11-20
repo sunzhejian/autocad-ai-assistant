@@ -25,6 +25,8 @@ namespace AutoCAD.AI.Assistant.Services
         public int Hatches { get; private set; }
         public int ObjectCount { get { return _records.Count; } }
         public Extents3d? ModelBounds { get; private set; }
+        /// <summary>借鉴 OpenCADStudio：多给的字段要报告而不是丢弃，仅警告不阻断。</summary>
+        public List<string> UnconsumedFields { get; set; }
         public CadExecutionReceipt(Database database) { _database = database; _previous = _active; _active = this; }
         public void Begin(string path, Dictionary<string, object> command) { _current = path; _commands[path] = command; }
         internal static void Record(Entity entity)
@@ -485,6 +487,7 @@ namespace AutoCAD.AI.Assistant.Services
                     readback_scope = "post_commit_entity_reread_vs_plan",
                     readback_compared = _readbackCompared, readback_skipped = _readbackSkipped,
                     readback_mismatches = _readbackMismatches,
+                    unconsumed_fields = UnconsumedFields ?? new List<string>(),
                     dimensions = Dimensions, hatches = Hatches, objects = _records
                 }), new UTF8Encoding(false));
                 return path;

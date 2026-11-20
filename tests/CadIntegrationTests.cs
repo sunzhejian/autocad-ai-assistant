@@ -180,6 +180,7 @@ public sealed class CadIntegrationTests
         VerifyDimensionAnchors();
         VerifyPlanPatch();
         VerifyDashLengths();
+        VerifyUnconsumedFields();
         countBeforeFailure = Count();
         var commands = new List<string>();
         for (var i = 0; i < 400; i++) commands.Add("{\"type\":\"circle\",\"center\":[" + (i * 20) + ",2000],\"radius\":5}");
@@ -240,6 +241,25 @@ public sealed class CadIntegrationTests
                 "missing requested linetypes fail atomically instead of degrading to continuous lines");
         }
         finally{db.Ltscale=previous;}
+    }
+
+    private static void VerifyUnconsumedFields()
+    {
+        var before = Count();
+        // 借鉴 OpenCADStudio run 回执：多给的字段照常执行，并在回执 unconsumed_fields 中报告。
+        var extra = "{\"review_status\":\"native_test\",\"commands\":[{\"type\":\"circle\",\"center\":[0,0],\"radius\":5,\"raduis\":5}]}";
+        var message = Run(extra);
+        var receipt = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(LastReceipt));
+        var fields = (System.Collections.ArrayList)receipt["unconsumed_fields"];
+        Check(message != null && Count() == before + 1 && message.Contains("未消费字段")
+            && fields.Count == 2
+            && Convert.ToString(fields[0]).Contains("review_status")
+            && Convert.ToString(fields[1]).Contains("第 1 条") && Convert.ToString(fields[1]).Contains("raduis"),
+            "extra fields execute and are reported in receipt unconsumed_fields");
+        var clean = Run("{\"commands\":[{\"type\":\"line\",\"points\":[[0,0],[10,0]]}]}");
+        receipt = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(LastReceipt));
+        Check(clean != null && ((System.Collections.ArrayList)receipt["unconsumed_fields"]).Count == 0,
+            "clean plan receipt unconsumed_fields is empty");
     }
 
     private static void VerifyPlanPatch()

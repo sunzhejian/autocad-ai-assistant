@@ -1,5 +1,11 @@
 # 更新记录
 
+## 1.6.8 — 2026-11-20
+
+- 借鉴 OpenCADStudio run 回执 `unconsumed` 思想（GPL，仅借鉴思想、不抄代码）：多给的字段要报告而不是静默丢弃。新增纯逻辑 `CadPlanUnconsumed`，按类型白名单收集未消费字段——拼错（raduis）、跨类型（line 带 radius）、根级元数据均按"第 N 条（type）/根级：未消费字段 X"报告，块内用 prefix.N 路径，下划线注入键跳过，字段名大小写与执行器一致；仅警告不阻断，预检规则不变。
+- 回执新增 `unconsumed_fields` 数组（干净计划为空，失败回执同样携带）；执行摘要追加"未消费字段 N 个（不影响执行，详见回执 unconsumed_fields）"及前两条明细。
+- 先红后绿：新增 20 项离线用例（含 5 个旧计划夹具逐一核对，河北复核夹具的 review_status/source_reference 恰被报告）在旧代码编译失败后实现转绿，离线回归 401→421 项；原生 74→76 项（多余字段照常执行且回执报告、干净计划回执为空）在 1.6.8 DLL 全部通过。原生首跑修正一处 ArrayList 断言转换（与 1.6.6 同类），执行器行为首跑即正确。见[本轮记录](docs/quality-1.6.8-2026-11-20.md)。
+
 ## 1.6.7 — 2026-11-20
 
 - 借鉴 OpenCADStudio `set_properties` 的 compare-and-set 思想（GPL，仅借鉴思想、不抄代码）：`CadPlanPatch.Apply` 的 updates 每项新增可选 `expected` 旧值对象，键须为本项 fields 子集；null 表示该字段当前必须缺省，数字按数值精确相等（int/double 形式无关），position 两坐标逐一精确相等；任一失配整批拒绝，错误含 command 路径、字段、期望与实际值。

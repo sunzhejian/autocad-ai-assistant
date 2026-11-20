@@ -46,6 +46,7 @@ namespace AutoCAD.AI.Assistant.Services
             var timer = System.Diagnostics.Stopwatch.StartNew();
             var json = prepared.Json;
             var root = prepared.Claim();
+            var unconsumed = CadPlanUnconsumed.Collect(root);
             var commands = root == null ? null : root.ContainsKey("commands") ? root["commands"] as object[] : null;
             if (commands == null || commands.Length == 0)
             {
@@ -76,6 +77,7 @@ namespace AutoCAD.AI.Assistant.Services
 
             using (var receipt = new CadExecutionReceipt(database))
             {
+                receipt.UnconsumedFields = unconsumed;
                 using (document.LockDocument())
                 using (var transaction = database.TransactionManager.StartTransaction())
                 {
@@ -178,6 +180,11 @@ namespace AutoCAD.AI.Assistant.Services
             {
                 summary.Append(" 跳过 " + errors.Count + " 条：" + errors[0]);
                 if (errors.Count > 1) summary.Append("；" + errors[1]);
+            }
+            if (unconsumed.Count > 0)
+            {
+                summary.Append(" 未消费字段 " + unconsumed.Count + " 个（不影响执行，详见回执 unconsumed_fields）：" + unconsumed[0]);
+                if (unconsumed.Count > 1) summary.Append("；" + unconsumed[1]);
             }
             message = summary.ToString();
             message += LastReceiptPath == null ? " 校核已通过，回执保存失败。" : " 原生尺寸/填充校核与读回比对通过，回执已保存。";

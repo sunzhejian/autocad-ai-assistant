@@ -60,6 +60,7 @@ internal static class RegressionTests
             TestPointSpacing();
             TestHatchBoundaries();
             TestMaterialLeaders();
+            TestPlanUnconsumed();
             foreach (var fixture in Directory.GetFiles("tests/fixtures", "*.json"))
             {
                 var plan = File.ReadAllText(fixture, Encoding.UTF8);
@@ -1022,6 +1023,69 @@ internal static class RegressionTests
         var basePlan = Plan(hatch);
         var patched = CadPlanPatch.Apply(basePlan, Json.Serialize(new { base_sha256 = CadPlanPatch.Hash(basePlan), updates = new[] { new { command = "1", fields = new { pointSpacing = 3 } } } }));
         Check(patched.Contains("\"pointSpacing\":3") && basePlan.Contains("\"pointSpacing\":2"), "density-only patch preserves original geometry and plan text");
+    }
+
+    private static Dictionary<string, object> UnconsumedRoot(string json)
+    {
+        return (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.DeserializeObject(json);
+    }
+
+    private static void TestPlanUnconsumed()
+    {
+        // 借鉴 OpenCADStudio run 回执：多给的字段要报告而不是静默丢弃，但只警告不阻断。
+        Check(CadPlanUnconsumed.Collect(UnconsumedRoot(Plan("{\"type\":\"circle\",\"center\":[0,0],\"radius\":5}"))).Count == 0,
+            "unconsumed clean circle plan is empty");
+        var typo = CadPlanUnconsumed.Collect(UnconsumedRoot(Plan("{\"type\":\"circle\",\"center\":[0,0],\"raduis\":5}")));
+        Check(typo.Count == 1 && typo[0].Contains("第 1 条") && typo[0].Contains("raduis"),
+            "unconsumed misspelled radius reported with command path");
+        var cross = CadPlanUnconsumed.Collect(UnconsumedRoot(Plan("{\"type\":\"line\",\"points\":[[0,0],[1,1]],\"radius\":5}")));
+        Check(cross.Count == 1 && cross[0].Contains("radius"), "unconsumed cross-type field reported");
+        var nested = CadPlanUnconsumed.Collect(UnconsumedRoot(Plan(
+            "{\"type\":\"block\",\"name\":\"b\",\"commands\":[{\"type\":\"line\",\"points\":[[0,0],[1,1]]},{\"type\":\"circle\",\"center\":[0,0],\"raduis\":5}]}")));
+        Check(nested.Count == 1 && nested[0].Contains("1.2"), "unconsumed block inner path uses prefix.N");
+        var injected = UnconsumedRoot(Plan(
+            "{\"type\":\"dimlinear\",\"p1\":[0,0],\"p2\":[10,0],\"position\":[5,-5],\"value\":10,\"confidence\":\"read\",\"_dimensionFactor\":1,\"_modelDimensionSizes\":{\"DIMTXT\":3.5}}"));
+        injected["_dimensionLengthsInModelUnits"] = true;
+        Check(CadPlanUnconsumed.Collect(injected).Count == 0, "unconsumed injected underscore keys are skipped");
+        Check(CadPlanUnconsumed.Collect(UnconsumedRoot(Plan(
+            "{\"type\":\"line\",\"points\":[[0,0],[1,1]],\"layer\":\"轮廓\",\"color\":7,\"lineweight\":0.5,\"id\":\"e1\",\"dashLength\":2}"))).Count == 0,
+            "unconsumed entity common fields accepted");
+        var layerExtra = CadPlanUnconsumed.Collect(UnconsumedRoot(Plan(
+            "{\"type\":\"layer\",\"name\":\"轮廓\",\"color\":7,\"linetype\":\"CENTER\",\"lineweight\":0.25,\"layer\":\"x\"}")));
+        Check(layerExtra.Count == 1 && layerExtra[0].Contains("layer"), "unconsumed layer command does not consume entity layer field");
+        Check(CadPlanUnconsumed.Collect(UnconsumedRoot(Plan(
+            "{\"type\":\"frame\",\"size\":\"A3\",\"origin\":[0,0],\"title\":\"t\",\"company\":\"c\",\"date\":\"d\",\"scale\":\"1:100\",\"number\":\"01\"}"))).Count == 0,
+            "unconsumed frame fields accepted");
+        Check(CadPlanUnconsumed.Collect(UnconsumedRoot(Plan(
+            "{\"type\":\"textstyle\",\"name\":\"fs\",\"font\":\"simfang.ttf\",\"bigfont\":\"\"},{\"type\":\"setvar\",\"name\":\"LTSCALE\",\"value\":1},{\"type\":\"standard\"}"))).Count == 0,
+            "unconsumed setting commands accepted");
+        Check(CadPlanUnconsumed.Collect(UnconsumedRoot(Plan(
+            "{\"type\":\"rect\",\"id\":\"r\",\"p1\":[0,0],\"p2\":[10,5]},{\"type\":\"dimlinear\",\"reference\":\"r\",\"side\":\"top\",\"position\":[5,8],\"value\":10,\"confidence\":\"read\"}"))).Count == 0,
+            "unconsumed dimension anchor fields accepted");
+        var rootExtra = UnconsumedRoot(Plan("{\"type\":\"standard\"}"));
+        rootExtra["review_status"] = "x";
+        var rootWarnings = CadPlanUnconsumed.Collect(rootExtra);
+        Check(rootWarnings.Count == 1 && rootWarnings[0].Contains("根级") && rootWarnings[0].Contains("review_status"),
+            "unconsumed root metadata reported");
+        var rootOk = UnconsumedRoot(Plan("{\"type\":\"standard\"}"));
+        rootOk["sourceUnit"] = "mm"; rootOk["coordinateUnit"] = "mm"; rootOk["views"] = new object[] { "平面图" };
+        Check(CadPlanUnconsumed.Collect(rootOk).Count == 0, "unconsumed known root keys accepted");
+        var caseSensitive = CadPlanUnconsumed.Collect(UnconsumedRoot(Plan("{\"type\":\"circle\",\"center\":[0,0],\"Radius\":5}")));
+        Check(caseSensitive.Count == 1 && caseSensitive[0].Contains("Radius"), "unconsumed field names are case sensitive like executor");
+        var multi = CadPlanUnconsumed.Collect(UnconsumedRoot(Plan(
+            "{\"type\":\"circle\",\"center\":[0,0],\"radius\":5,\"foo\":1},{\"type\":\"text\",\"content\":\"a\",\"position\":[0,0],\"bar\":2}")));
+        Check(multi.Count == 2 && multi[0].Contains("第 1 条") && multi[1].Contains("第 2 条"),
+            "unconsumed multiple warnings keep command order");
+        var nonBlocking = Plan("{\"type\":\"circle\",\"center\":[0,0],\"radius\":5,\"raduis\":5}");
+        Check(CadPlanValidator.Validate(nonBlocking) == null && CadPlanUnconsumed.Collect(UnconsumedRoot(nonBlocking)).Count == 1,
+            "unconsumed warning never blocks execution");
+        foreach (var fixture in Directory.GetFiles("tests/fixtures", "*.json"))
+        {
+            var warnings = CadPlanUnconsumed.Collect(UnconsumedRoot(File.ReadAllText(fixture, Encoding.UTF8)));
+            // 河北人工复核夹具携带 review_status/source_reference 溯源元数据，恰好验证真实旧计划只警告不阻断。
+            var expected = Path.GetFileName(fixture) == "hebei-earth-dam-reviewed.json" ? 2 : 0;
+            Check(warnings.Count == expected, "unconsumed saved fixture " + Path.GetFileNameWithoutExtension(fixture));
+        }
     }
 
     private static void TestCache(string folder)
