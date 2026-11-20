@@ -96,6 +96,10 @@ public sealed class CadIntegrationTests
         var receipt = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(LastReceipt));
         Check(Convert.ToBoolean(receipt["native_checks_passed"]) && !Convert.ToBoolean(receipt["source_accuracy_verified"])
             && Convert.ToInt32(receipt["dimensions"]) == 1, "receipt records native checks without claiming source accuracy");
+        Check(Convert.ToBoolean(receipt["readback_checks_passed"])
+            && Convert.ToString(receipt["readback_scope"]) == "post_commit_entity_reread_vs_plan"
+            && Convert.ToInt32(receipt["readback_compared"]) == 2
+            && ((System.Collections.ICollection)receipt["readback_mismatches"]).Count == 0, "receipt records post-commit readback comparison");
         var db = AcApplication.DocumentManager.MdiActiveDocument.Database;
         using (var tr = db.TransactionManager.StartTransaction())
         {

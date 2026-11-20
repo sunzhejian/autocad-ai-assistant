@@ -17,6 +17,10 @@ namespace AutoCAD.AI.Assistant.Services
         private readonly Dictionary<string, Dictionary<string, object>> _commands = new Dictionary<string, Dictionary<string, object>>();
         private readonly List<object> _records = new List<object>();
         private string _current;
+        private List<string> _readbackMismatches = new List<string>();
+        private int _readbackCompared;
+        private int _readbackSkipped;
+        private bool _readbackDone;
         public int Dimensions { get; private set; }
         public int Hatches { get; private set; }
         public int ObjectCount { get { return _records.Count; } }
@@ -163,6 +167,232 @@ namespace AutoCAD.AI.Assistant.Services
             return dot < 0 ? "" : path.Substring(0, dot + 1);
         }
 
+        // 读回比对：事务提交后重新打开本批图元，与计划推导的期望几何逐条比对。
+        // 只比对模型空间顶层图元；块定义/匿名块内图元与不支持类型按路径计入 skipped。
+        public List<string> Readback(Transaction transaction)
+        {
+            var mismatches = new List<string>();
+            var byPath = new Dictionary<string, List<Entity>>();
+            foreach (var pair in _objects)
+            {
+                if (pair.Key.IsErased || !pair.Key.IsValid) continue;
+                var entity = transaction.GetObject(pair.Key, OpenMode.ForRead) as Entity;
+                if (entity == null) continue;
+                List<Entity> group;
+                if (!byPath.TryGetValue(pair.Value, out group)) { group = new List<Entity>(); byPath[pair.Value] = group; }
+                group.Add(entity);
+            }
+            // Handle 递增即创建顺序，保证 line 的多段与计划 segments 一一对应。
+            foreach (var group in byPath.Values)
+                group.Sort((left, right) => left.Handle.Value.CompareTo(right.Handle.Value));
+            foreach (var pair in _commands)
+            {
+                var path = pair.Key;
+                var command = pair.Value;
+                var type = Convert.ToString(command["type"]).Trim().ToLowerInvariant();
+                List<Entity> recorded;
+                byPath.TryGetValue(path, out recorded);
+                var topLevel = new List<Entity>();
+                if (recorded != null)
+                    foreach (var entity in recorded)
+                    {
+                        var owner = transaction.GetObject(entity.OwnerId, OpenMode.ForRead) as BlockTableRecord;
+                        if (owner != null && !owner.IsAnonymous
+                            && String.Equals(owner.Name, BlockTableRecord.ModelSpace, StringComparison.OrdinalIgnoreCase))
+                            topLevel.Add(entity);
+                    }
+                var issues = new List<string>();
+                var expected = CadReadbackCheck.ExpectedGeometry(command);
+                // 块定义/匿名块内图元不属于读回范围（块内标注/填充已由原生校核覆盖），计入 skipped。
+                var blockLocal = recorded != null && recorded.Count > 0 && topLevel.Count == 0;
+                var compared = !blockLocal && (expected != null || type.StartsWith("dim", StringComparison.Ordinal) || type == "hatch");
+                if (compared && expected != null)
+                {
+                    if (type == "line")
+                    {
+                        var actualSegments = new object[topLevel.Count];
+                        for (var i = 0; i < topLevel.Count; i++)
+                        {
+                            var line = topLevel[i] as Line;
+                            actualSegments[i] = line == null ? null : new double[] {
+                                line.StartPoint.X, line.StartPoint.Y, line.EndPoint.X, line.EndPoint.Y };
+                        }
+                        issues.AddRange(CadReadbackCheck.Compare(expected,
+                            new Dictionary<string, object> { { "segments", actualSegments } }));
+                    }
+                    else
+                    {
+                        if (topLevel.Count != 1)
+                            issues.Add("图元数量不一致：期望 1，实际 " + topLevel.Count);
+                        else
+                        {
+                            var actual = ActualGeometry(type, topLevel[0]);
+                            if (actual == null)
+                                issues.Add("图元类型不符：期望 " + ExpectedEntityName(type) + "，实际 " + topLevel[0].GetType().Name);
+                            else
+                                issues.AddRange(CadReadbackCheck.Compare(expected, actual));
+                        }
+                    }
+                }
+                else if (compared && type.StartsWith("dim", StringComparison.Ordinal))
+                {
+                    if (topLevel.Count == 0) issues.Add("缺少可核对的标注图元");
+                    foreach (var entity in topLevel)
+                    {
+                        var dimension = entity as Dimension;
+                        if (dimension == null) { issues.Add("图元类型不符：期望 Dimension，实际 " + entity.GetType().Name); continue; }
+                        if (command.ContainsKey("value"))
+                        {
+                            var actual = dimension.Measurement;
+                            if (dimension is Point3AngularDimension) actual *= 180 / Math.PI;
+                            var expectedValue = CadPlanQuality.Number(command["value"]);
+                            if (Double.IsNaN(actual) || Double.IsInfinity(actual)
+                                || Math.Abs(actual - expectedValue) > Math.Max(.01, expectedValue * .00001))
+                                issues.Add("标注读数不一致：期望=" + expectedValue + "，实际=" + actual);
+                        }
+                    }
+                }
+                else if (compared && type == "hatch")
+                {
+                    if (topLevel.Count == 0) issues.Add("缺少可核对的填充图元");
+                    foreach (var entity in topLevel)
+                    {
+                        var hatch = entity as Hatch;
+                        if (hatch == null) { issues.Add("图元类型不符：期望 Hatch，实际 " + entity.GetType().Name); continue; }
+                        var expectedArea = Area((object[])command["points"]);
+                        var holes = command.ContainsKey("holes") ? command["holes"] as object[] : null;
+                        if (holes != null) foreach (object[] hole in holes) expectedArea -= Area(hole);
+                        var actualArea = hatch.Area;
+                        if (expectedArea <= 0 || Double.IsNaN(actualArea) || Double.IsInfinity(actualArea)
+                            || Math.Abs(actualArea - expectedArea) > Math.Max(.001, expectedArea * .00001)
+                            || hatch.NumberOfLoops != 1 + (holes == null ? 0 : holes.Length))
+                            issues.Add("填充面积或内孔不一致：期望面积=" + expectedArea + "，实际=" + actualArea);
+                    }
+                }
+                if (compared)
+                {
+                    var expectedLayer = CadReadbackCheck.ExpectedLayer(command);
+                    foreach (var entity in topLevel)
+                        if (!String.Equals(entity.Layer, expectedLayer, StringComparison.OrdinalIgnoreCase))
+                            issues.Add("图层不一致：期望 " + expectedLayer + "，实际 " + entity.Layer);
+                    _readbackCompared++;
+                }
+                else _readbackSkipped++;
+                foreach (var issue in issues) mismatches.Add("第 " + path + " 条：" + issue);
+                var status = !compared ? "skipped" : issues.Count == 0 ? "passed" : "mismatch";
+                foreach (var item in _records)
+                {
+                    var record = item as Dictionary<string, object>;
+                    if (record != null && Convert.ToString(record["command"]) == path) record["readback"] = status;
+                }
+            }
+            _readbackMismatches = mismatches;
+            _readbackDone = true;
+            return mismatches;
+        }
+
+        // 补偿撤销：仅擦除本批新增的模型空间顶层图元；块定义、图层等设置不在此处回退。
+        public void EraseCreated(Transaction transaction)
+        {
+            foreach (var pair in _objects)
+            {
+                if (pair.Key.IsErased || !pair.Key.IsValid) continue;
+                var entity = transaction.GetObject(pair.Key, OpenMode.ForRead) as Entity;
+                if (entity == null) continue;
+                var owner = transaction.GetObject(entity.OwnerId, OpenMode.ForRead) as BlockTableRecord;
+                if (owner == null || owner.IsAnonymous
+                    || !String.Equals(owner.Name, BlockTableRecord.ModelSpace, StringComparison.OrdinalIgnoreCase)) continue;
+                entity.UpgradeOpen();
+                entity.Erase(true);
+            }
+        }
+
+        private static Dictionary<string, object> ActualGeometry(string type, Entity entity)
+        {
+            switch (type)
+            {
+                case "polyline":
+                case "rect":
+                case "rectangle":
+                case "ngon":
+                case "polygon":
+                case "donut":
+                {
+                    var polyline = entity as Polyline;
+                    if (polyline == null) return null;
+                    var count = polyline.NumberOfVertices;
+                    var vertices = new object[count];
+                    var bulges = new object[count];
+                    var widths = new object[count];
+                    for (var i = 0; i < count; i++)
+                    {
+                        var point = polyline.GetPoint3dAt(i);
+                        vertices[i] = new[] { point.X, point.Y };
+                        bulges[i] = polyline.GetBulgeAt(i);
+                        widths[i] = polyline.GetStartWidthAt(i);
+                    }
+                    return new Dictionary<string, object> {
+                        { "vertices", vertices }, { "closed", polyline.Closed }, { "bulges", bulges }, { "widths", widths } };
+                }
+                case "circle":
+                {
+                    var circle = entity as Circle;
+                    if (circle == null) return null;
+                    return new Dictionary<string, object> {
+                        { "center", new[] { circle.Center.X, circle.Center.Y } }, { "radius", circle.Radius } };
+                }
+                case "arc":
+                {
+                    var arc = entity as Arc;
+                    if (arc == null) return null;
+                    return new Dictionary<string, object> {
+                        { "center", new[] { arc.Center.X, arc.Center.Y } }, { "radius", arc.Radius },
+                        { "start_deg", arc.StartAngle * 180 / Math.PI }, { "end_deg", arc.EndAngle * 180 / Math.PI } };
+                }
+                case "text":
+                {
+                    var text = entity as DBText;
+                    if (text == null) return null;
+                    return new Dictionary<string, object> {
+                        { "content", text.TextString },
+                        { "position", new[] { text.Position.X, text.Position.Y } },
+                        { "height", text.Height }, { "rotation_deg", text.Rotation * 180 / Math.PI } };
+                }
+                case "mtext":
+                {
+                    var text = entity as MText;
+                    if (text == null) return null;
+                    return new Dictionary<string, object> {
+                        { "content", text.Contents },
+                        { "position", new[] { text.Location.X, text.Location.Y } },
+                        { "height", text.TextHeight }, { "width", text.Width },
+                        { "rotation_deg", text.Rotation * 180 / Math.PI } };
+                }
+                case "point":
+                {
+                    var point = entity as DBPoint;
+                    if (point == null) return null;
+                    return new Dictionary<string, object> {
+                        { "position", new[] { point.Position.X, point.Position.Y, point.Position.Z } } };
+                }
+                default:
+                    return null;
+            }
+        }
+
+        private static string ExpectedEntityName(string type)
+        {
+            switch (type)
+            {
+                case "circle": return "Circle";
+                case "arc": return "Arc";
+                case "text": return "DBText";
+                case "mtext": return "MText";
+                case "point": return "DBPoint";
+                default: return "Polyline";
+            }
+        }
+
         private void InspectReference(Transaction transaction, Dimension dimension, string path,
             Dictionary<string, object> command, Dictionary<string, object> record)
         {
@@ -250,7 +480,12 @@ namespace AutoCAD.AI.Assistant.Services
                     hash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(plan))).Replace("-", "").ToLowerInvariant();
                 File.WriteAllText(path, new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Serialize(new {
                     schema = 1, utc = DateTime.UtcNow.ToString("o"), drawing = Path.GetFileName(name), plan_sha256 = hash,
-                    native_checks_passed = true, source_accuracy_verified = false, dimensions = Dimensions, hatches = Hatches, objects = _records
+                    native_checks_passed = true, source_accuracy_verified = false,
+                    readback_checks_passed = _readbackDone && _readbackMismatches.Count == 0,
+                    readback_scope = "post_commit_entity_reread_vs_plan",
+                    readback_compared = _readbackCompared, readback_skipped = _readbackSkipped,
+                    readback_mismatches = _readbackMismatches,
+                    dimensions = Dimensions, hatches = Hatches, objects = _records
                 }), new UTF8Encoding(false));
                 return path;
             }

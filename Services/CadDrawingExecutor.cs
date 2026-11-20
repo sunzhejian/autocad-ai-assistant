@@ -113,6 +113,38 @@ namespace AutoCAD.AI.Assistant.Services
                         return null;
                     }
                 }
+                // 提交后读回比对：重新打开本批图元与计划期望几何核对，失配则补偿撤销。
+                List<string> readbackMismatches;
+                using (document.LockDocument())
+                using (var readbackTransaction = database.TransactionManager.StartTransaction())
+                {
+                    try { readbackMismatches = receipt.Readback(readbackTransaction); }
+                    catch (Exception ex)
+                    {
+                        DiagnosticsLog.Error("读回比对", ex);
+                        readbackMismatches = new List<string> { "读回失败：" + ex.Message };
+                    }
+                    readbackTransaction.Commit();
+                }
+                if (readbackMismatches.Count > 0)
+                {
+                    using (document.LockDocument())
+                    using (var undoTransaction = database.TransactionManager.StartTransaction())
+                    {
+                        try { receipt.EraseCreated(undoTransaction); undoTransaction.Commit(); }
+                        catch (Exception ex) { DiagnosticsLog.Error("读回失配撤销", ex); undoTransaction.Abort(); }
+                    }
+                    database.Insunits = previousUnits;
+                    foreach (var variable in previousVariables)
+                        try { AcApplication.SetSystemVariable(variable.Key, variable.Value); } catch { }
+                    LastReceiptPath = receipt.Save(json, document.Name);
+                    var shown = new List<string>();
+                    for (var i = 0; i < readbackMismatches.Count && i < 3; i++) shown.Add(readbackMismatches[i]);
+                    message = "读回比对不一致，已撤销本批新增图元（块定义/图层等设置残留，可输入 U 继续撤销）：" + string.Join("；", shown.ToArray());
+                    if (readbackMismatches.Count > 3) message += "；等共" + readbackMismatches.Count + "项";
+                    message += LastReceiptPath == null ? " 失败回执保存失败。" : " 失败回执已保存。";
+                    return null;
+                }
                 LastReceiptPath = receipt.Save(json, document.Name);
                 DiagnosticsLog.Write("原生校核 标注=" + receipt.Dimensions + " 填充=" + receipt.Hatches + " 回执=" + LastReceiptPath);
             }
@@ -148,7 +180,7 @@ namespace AutoCAD.AI.Assistant.Services
                 if (errors.Count > 1) summary.Append("；" + errors[1]);
             }
             message = summary.ToString();
-            message += LastReceiptPath == null ? " 校核已通过，回执保存失败。" : " 原生尺寸/填充校核通过，回执已保存。";
+            message += LastReceiptPath == null ? " 校核已通过，回执保存失败。" : " 原生尺寸/填充校核与读回比对通过，回执已保存。";
             DiagnosticsLog.Write("CAD执行 " + timer.ElapsedMilliseconds + "ms 对象=" + created);
             return created > 0 || applied > 0 ? message : null;
         }

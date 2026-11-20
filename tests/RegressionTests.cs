@@ -47,6 +47,7 @@ internal static class RegressionTests
             TestGeometryReferences();
             TestDimensionAnchors();
             TestExecutionPrep();
+            TestReadbackCheck();
             TestPlanPatches();
             TestPatchClient().GetAwaiter().GetResult();
             TestReferenceRepair().GetAwaiter().GetResult();
@@ -127,6 +128,106 @@ internal static class RegressionTests
         var text = (Dictionary<string, object>)Json.DeserializeObject("{\"type\":\"text\"}");
         CadExecutionPrep.PrepareLinetypes(new object[] { text }, 7);
         Check(!text.ContainsKey("_linetypeFactor"), "text does not receive a linetype factor");
+    }
+
+    private static Dictionary<string, object> Cmd(string json)
+    {
+        return (Dictionary<string, object>)Json.DeserializeObject(json);
+    }
+
+    private static void TestReadbackCheck()
+    {
+        // 期望几何推导必须与执行器的数值/坐标/缺省语义完全一致
+        var line = CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"line\",\"points\":[[0,0],[10,0],[10,5]]}"));
+        var segments = (object[])line["segments"];
+        var firstSegment = (double[])segments[0];
+        Check(segments.Length == 2 && firstSegment[0] == 0 && firstSegment[2] == 10 && firstSegment[3] == 0,
+            "readback derives one segment per adjacent point pair");
+        Check(CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"line\",\"points\":[[0,0]]}")) == null,
+            "readback skips line with fewer than two points");
+
+        var polyline = CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"polyline\",\"points\":[[0,0],[10,0],[10,10]],\"width\":2,\"bulges\":[0.5,0,0],\"closed\":\"true\"}"));
+        var widths = (object[])polyline["widths"];
+        var bulges = (object[])polyline["bulges"];
+        var polylineVertices = (object[])polyline["vertices"];
+        Check((bool)polyline["closed"] && widths.Length == 3 && (double)widths[2] == 2 && (double)bulges[0] == 0.5 && (double)bulges[1] == 0
+            && ((double[])polylineVertices[0]).Length == 2,
+            "readback derives polyline width/bulge/closed defaults");
+        Check(CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"polyline\",\"points\":[[0,0],[10,0]],\"bulges\":[0.5]}")) == null,
+            "readback skips polyline whose bulges cannot cover every vertex");
+
+        var rect = CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"rect\",\"p1\":[1,2],\"p2\":[5,8]}"));
+        var rectVertices = (object[])rect["vertices"];
+        var rectCorner = (double[])rectVertices[1];
+        Check(rectVertices.Length == 4 && rectCorner[0] == 5 && rectCorner[1] == 2 && (bool)rect["closed"],
+            "readback derives rect vertex order");
+
+        var ngon = CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"ngon\",\"center\":[0,0],\"radius\":10}"));
+        var ngonVertices = (object[])ngon["vertices"];
+        var ngonTop = (double[])ngonVertices[0];
+        Check(ngonVertices.Length == 6 && Math.Abs(ngonTop[0]) < 1e-9 && Math.Abs(ngonTop[1] - 10) < 1e-9,
+            "readback derives ngon default sides and rotation");
+
+        var donut = CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"donut\",\"center\":[10,10],\"innerDiameter\":4,\"outerDiameter\":12}"));
+        var donutVertices = (object[])donut["vertices"];
+        var donutLeft = (double[])donutVertices[0];
+        var donutBulges = (object[])donut["bulges"];
+        var donutWidths = (object[])donut["widths"];
+        Check(donutLeft[0] == 6 && donutLeft[1] == 10 && (double)donutBulges[1] == 1 && (double)donutWidths[0] == 4 && (bool)donut["closed"],
+            "readback derives donut ring geometry");
+
+        var arc = CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"arc\",\"center\":[0,0],\"radius\":5}"));
+        Check((double)arc["start_deg"] == 0 && (double)arc["end_deg"] == 90, "readback derives arc default angles in degrees");
+        var wrappedArc = CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"arc\",\"center\":[0,0],\"radius\":5,\"start\":-90,\"end\":450}"));
+        Check((double)wrappedArc["start_deg"] == 270 && (double)wrappedArc["end_deg"] == 90,
+            "readback normalizes arc angles into [0,360)");
+
+        var text = CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"text\",\"content\":\"  A  \",\"position\":[1,2],\"height\":0.01,\"rotation\":30}"));
+        Check((string)text["content"] == "A" && (double)text["height"] == 0.1 && (double)text["rotation_deg"] == 30,
+            "readback derives trimmed text with clamped height");
+
+        var mtext = CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"mtext\",\"content\":\"a\\r\\nb\\rc\\nd\",\"position\":[0,0],\"width\":-5}"));
+        Check((string)mtext["content"] == "a\\Pb\\Pc\\Pd" && (double)mtext["width"] == 0,
+            "readback normalizes mtext newlines and clamps width");
+
+        var point = CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"point\",\"position\":[1,2,3]}"));
+        var pointPosition = (double[])point["position"];
+        Check(pointPosition.Length == 3 && pointPosition[2] == 3, "readback derives point position with z");
+
+        Check(CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"hatch\",\"points\":[[0,0],[1,0],[0,1]]}")) == null
+            && CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"dimlinear\"}")) == null
+            && CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"spline\"}")) == null
+            && CadReadbackCheck.ExpectedGeometry(Cmd("{\"type\":\"insert\"}")) == null,
+            "readback leaves unsupported types to native checks or skip");
+
+        Check(CadReadbackCheck.ExpectedLayer(Cmd("{\"type\":\"line\"}")) == "0"
+            && CadReadbackCheck.ExpectedLayer(Cmd("{\"type\":\"line\",\"layer\":\"  粗实线  \"}")) == "粗实线",
+            "readback derives executor layer default and trim");
+
+        // 容差比对：普通数值 max(1e-6,|期望|*1e-6)，_deg 键严格 1e-6
+        var expected = new Dictionary<string, object> { { "radius", 10.0 }, { "rotation_deg", 30.0 }, { "closed", true }, { "content", "A" },
+            { "vertices", new object[] { new double[] { 0, 0 }, new double[] { 10, 0 } } } };
+        var identical = new Dictionary<string, object> { { "radius", 10 }, { "rotation_deg", 30.0 }, { "closed", true }, { "content", "A" },
+            { "vertices", new object[] { new double[] { 0, 0 }, new double[] { 10, 0 } } } };
+        Check(CadReadbackCheck.Compare(expected, identical).Count == 0, "readback compare accepts identical geometry across numeric types");
+        var within = new Dictionary<string, object> { { "radius", 10.000005 }, { "rotation_deg", 30.0000005 }, { "closed", true }, { "content", "A" },
+            { "vertices", new object[] { new double[] { 0, 0 }, new double[] { 10, 0 } } } };
+        Check(CadReadbackCheck.Compare(expected, within).Count == 0, "readback compare accepts relative and degree tolerance");
+        var outside = new Dictionary<string, object> { { "radius", 10.00002 }, { "rotation_deg", 30.000002 }, { "closed", true }, { "content", "A" },
+            { "vertices", new object[] { new double[] { 0, 0 }, new double[] { 10, 0 } } } };
+        Check(CadReadbackCheck.Compare(expected, outside).Count == 2, "readback compare rejects out-of-tolerance numbers and degrees");
+        var shortVertices = new Dictionary<string, object> { { "radius", 10.0 }, { "rotation_deg", 30.0 }, { "closed", true }, { "content", "A" },
+            { "vertices", new object[] { new double[] { 0, 0 } } } };
+        var lengthIssues = CadReadbackCheck.Compare(expected, shortVertices);
+        Check(lengthIssues.Count == 1 && lengthIssues[0].Contains("长度"), "readback compare reports array length mismatch");
+        var missingKeys = new Dictionary<string, object> { { "radius", 10.0 } };
+        Check(CadReadbackCheck.Compare(expected, missingKeys).Count == 4, "readback compare reports missing keys");
+        var wrongType = new Dictionary<string, object> { { "radius", "10" }, { "rotation_deg", 30.0 }, { "closed", true }, { "content", "A" },
+            { "vertices", new object[] { new double[] { 0, 0 }, new double[] { 10, 0 } } } };
+        Check(CadReadbackCheck.Compare(expected, wrongType).Count == 1, "readback compare reports numeric versus string type mismatch");
+        var wrongValues = new Dictionary<string, object> { { "radius", 10.0 }, { "rotation_deg", 30.0 }, { "closed", false }, { "content", "B" },
+            { "vertices", new object[] { new double[] { 0, 0 }, new double[] { 10, 0 } } } };
+        Check(CadReadbackCheck.Compare(expected, wrongValues).Count == 2, "readback compare reports string and bool mismatches");
     }
 
     private static void TestSettingsRecovery(string folder)

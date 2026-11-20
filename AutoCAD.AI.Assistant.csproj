@@ -78,6 +78,7 @@
     <Compile Include="Services\PreparedCadPlan.cs" />
     <Compile Include="Services\CadDimensionSizing.cs" />
     <Compile Include="Services\CadExecutionPrep.cs" />
+    <Compile Include="Services\CadReadbackCheck.cs" />
     <Compile Include="Services\CadGeometryReferences.cs" />
     <Compile Include="Services\CadPlanBudget.cs" />
     <Compile Include="Services\CadDimensionAnchors.cs" />
