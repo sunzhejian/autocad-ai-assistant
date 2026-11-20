@@ -49,6 +49,7 @@ internal static class RegressionTests
             TestExecutionPrep();
             TestReadbackCheck();
             TestPlanPatches();
+            TestPlanPatchExpected();
             TestPatchClient().GetAwaiter().GetResult();
             TestReferenceRepair().GetAwaiter().GetResult();
             TestImageLinetypes();
@@ -656,6 +657,45 @@ internal static class RegressionTests
         var localPatch=Json.Serialize(new{base_sha256=CadPlanPatch.Hash(nested),updates=new[]{new{command="1.1",fields=new{height=4}}}});
         Check(CadPlanPatch.Apply(nested,localPatch).Contains("\"height\":4") && CadPlanPatch.Context(nested).Contains("\"can_setvars\":false"),
             "block-local annotation updates retain scope and disable global style suggestions");
+    }
+
+    private static void TestPlanPatchExpected()
+    {
+        var original="{\"sourceUnit\":\"cm\",\"coordinateUnit\":\"source\",\"views\":[\"3-3\"],\"commands\":["
+            +"{\"type\":\"setvar\",\"name\":\"DIMSCALE\",\"value\":300},"
+            +"{\"type\":\"rect\",\"id\":\"opening\",\"p1\":[150,150],\"p2\":[850,950]},"
+            +"{\"type\":\"dimlinear\",\"reference\":\"opening\",\"side\":\"right\",\"position\":[800,550],\"value\":800},"
+            +"{\"type\":\"text\",\"position\":[400,-100],\"height\":30,\"content\":\"3-3\"}]}";
+        var hash=CadPlanPatch.Hash(original);
+        Func<object,string> patch=updates=>Json.Serialize(new{base_sha256=hash,updates=updates});
+        Check(CadPlanPatch.Apply(original,patch(new[]{new{command="4",fields=new{height=100},expected=new{height=30}}})).Contains("\"height\":100"),
+            "compare-and-set applies when the expected old number matches exactly");
+        Check(CadPlanPatch.Apply(original,patch(new[]{new{command="4",fields=new{height=100},expected=new{height=30.0}}})).Contains("\"height\":100"),
+            "expected old values compare numerically across int and double JSON forms");
+        Check(CadPlanPatch.Apply(original,patch(new[]{new{command="3",fields=new{position=new[]{1100,550}},expected=new{position=new[]{800,550}}}})).Contains("1100"),
+            "compare-and-set accepts an exactly matching expected position");
+        Check(CadPlanPatch.Apply(original,patch(new[]{new{command="4",fields=new{rotation=15},expected=new Dictionary<string,object>{{"rotation",null}}}})).Contains("\"rotation\":15"),
+            "a null expected value requires the field to be currently absent");
+        Action<string,string> rejected=(candidate,name)=>{try{CadPlanPatch.Apply(original,candidate);Check(false,name);}catch(InvalidOperationException){Check(true,name);}};
+        rejected(patch(new[]{new{command="4",fields=new{height=100},expected=new{height=25}}}),"a stale expected number rejects the patch instead of overwriting blindly");
+        rejected(patch(new[]{new{command="3",fields=new{position=new[]{1100,550}},expected=new{position=new[]{800,551}}}}),"an expected position differing in one coordinate rejects the patch");
+        rejected(patch(new[]{new{command="4",fields=new{height=100},expected=new Dictionary<string,object>{{"height",null}}}}),"a null expected value cannot match an existing field value");
+        rejected(patch(new[]{new{command="4",fields=new{rotation=15},expected=new{rotation=0}}}),"a numeric expected value cannot match a missing field");
+        rejected(patch(new[]{new{command="4",fields=new{height=100},expected=new{position=new[]{400,-100}}}}),"expected keys must be a subset of the fields being changed");
+        rejected(patch(new[]{new{command="4",fields=new{height=100},expected=new Dictionary<string,object>()}}),"an empty expected object is rejected as ambiguous");
+        rejected(patch(new[]{new{command="4",fields=new{height=100},expected=30}}),"expected must be an object rather than a bare value");
+        rejected(patch(new[]{new{command="4",fields=new{height=100},expected=new{height="30"}}}),"expected numbers cannot be strings");
+        rejected(patch(new[]{new{command="3",fields=new{position=new[]{1100,550}},expected=new{position=new[]{800,550,0}}}}),"expected positions must be two finite numbers");
+        rejected(patch(new object[]{new{command="4",fields=new{height=100}},new{command="3",fields=new{position=new[]{1100,550}},expected=new{position=new[]{0,0}}}}),
+            "one stale expected value rejects the entire multi-update batch");
+        var nested=Plan("{\"type\":\"BLOCK\",\"name\":\"patch_scope\",\"commands\":[{\"type\":\"text\",\"position\":[0,0],\"height\":3,\"content\":\"SOURCE\"}]}");
+        Check(CadPlanPatch.Apply(nested,Json.Serialize(new{base_sha256=CadPlanPatch.Hash(nested),updates=new[]{new{command="1.1",fields=new{height=4},expected=new{height=3}}}})).Contains("\"height\":4"),
+            "compare-and-set works on block-local command paths");
+        var message="";
+        try{CadPlanPatch.Apply(original,patch(new[]{new{command="4",fields=new{height=100},expected=new{height=25}}}));}
+        catch(InvalidOperationException ex){message=ex.Message;}
+        Check(message.Contains("4")&&message.Contains("height")&&message.Contains("25")&&message.Contains("30"),
+            "mismatch errors name the command path, field, expected and actual values");
     }
 
     private static async Task TestPatchClient()

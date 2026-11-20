@@ -113,13 +113,51 @@ namespace AutoCAD.AI.Assistant.Services
                 {
                     var update = item as Dictionary<string, object>;
                     if (update == null) throw new InvalidOperationException("每个修改必须是对象。");
-                    OnlyKeys(update, new[] { "command", "fields" });
+                    OnlyKeys(update, new[] { "command", "fields", "expected" });
                     object commandPath, values;
                     if (!update.TryGetValue("command", out commandPath) || !(commandPath is string) || !used.Add((string)commandPath))
                         throw new InvalidOperationException("修改必须有唯一command路径。");
                     var command = Find(commands, (string)commandPath);
                     var fields = update.TryGetValue("fields", out values) ? values as Dictionary<string, object> : null;
                     if (fields == null || fields.Count == 0) throw new InvalidOperationException("缺少需要修改的fields。");
+                    // 借鉴 compare-and-set 思想：expected 声明修改前的旧值，任一不符即整批拒绝，防止基于过期目标摘要盲改。
+                    object expectedRaw;
+                    if (update.TryGetValue("expected", out expectedRaw))
+                    {
+                        var expected = expectedRaw as Dictionary<string, object>;
+                        if (expected == null || expected.Count == 0) throw new InvalidOperationException("expected必须是非空对象。");
+                        foreach (var pair in expected)
+                        {
+                            if (!fields.ContainsKey(pair.Key)) throw new InvalidOperationException("expected只能核验fields中要修改的字段：" + pair.Key);
+                            object current;
+                            var present = command.TryGetValue(pair.Key, out current);
+                            if (pair.Value == null)
+                            {
+                                if (present) throw new InvalidOperationException(commandPath + "." + pair.Key + " 期望缺省，实际已有值，拒绝应用过期补丁。");
+                                continue;
+                            }
+                            if (pair.Key == "position")
+                            {
+                                var want = pair.Value as object[];
+                                if (want == null || want.Length != 2 || !Finite(want[0]) || !Finite(want[1]))
+                                    throw new InvalidOperationException("expected.position必须是两个有限数字组成的XY点。");
+                                var got = present ? current as object[] : null;
+                                if (got == null || got.Length != 2 || !Finite(got[0]) || !Finite(got[1])
+                                    || Convert.ToDouble(want[0], CultureInfo.InvariantCulture) != Convert.ToDouble(got[0], CultureInfo.InvariantCulture)
+                                    || Convert.ToDouble(want[1], CultureInfo.InvariantCulture) != Convert.ToDouble(got[1], CultureInfo.InvariantCulture))
+                                {
+                                    var actual = got != null && got.Length == 2 ? "[" + Text(got[0]) + "," + Text(got[1]) + "]" : "缺省或非法";
+                                    throw new InvalidOperationException(commandPath + ".position 期望[" + Text(want[0]) + "," + Text(want[1]) + "]，实际" + actual + "，拒绝应用过期补丁。");
+                                }
+                            }
+                            else
+                            {
+                                if (!Finite(pair.Value)) throw new InvalidOperationException("expected." + pair.Key + "必须是有限数字或null。");
+                                if (!present || !Finite(current) || Convert.ToDouble(pair.Value, CultureInfo.InvariantCulture) != Convert.ToDouble(current, CultureInfo.InvariantCulture))
+                                    throw new InvalidOperationException(commandPath + "." + pair.Key + " 期望 " + Text(pair.Value) + "，实际 " + (present ? Text(current) : "缺省") + "，拒绝应用过期补丁。");
+                            }
+                        }
+                    }
                     var type = Convert.ToString(command["type"]).ToLowerInvariant();
                     foreach (var field in fields)
                     {
@@ -225,6 +263,11 @@ namespace AutoCAD.AI.Assistant.Services
         {
             var allowed = new HashSet<string>(keys, StringComparer.Ordinal);
             foreach (var key in value.Keys) if (!allowed.Contains(key)) throw new InvalidOperationException("补丁包含未支持的字段：" + key);
+        }
+
+        private static string Text(object value)
+        {
+            return Convert.ToString(value, CultureInfo.InvariantCulture);
         }
 
         private static bool Finite(object value)

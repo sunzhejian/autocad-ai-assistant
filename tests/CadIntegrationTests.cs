@@ -285,6 +285,14 @@ public sealed class CadIntegrationTests
             try{type.GetMethod("Apply",flags).Invoke(null,new object[]{original,unsafePatch});}
             catch(TargetInvocationException ex){rejected=ex.InnerException is InvalidOperationException;}
             Check(rejected&&Count()==before,"a native-host patch cannot change source readings or partially edit the drawing");
+            var expectedPatch=new JavaScriptSerializer().Serialize(new{base_sha256=hash,updates=new object[]{new{command="5",fields=new{height=60},expected=new{height=30}}}});
+            var expectedApplied=(string)type.GetMethod("Apply",flags).Invoke(null,new object[]{original,expectedPatch});
+            Check(expectedApplied.Contains("\"height\":60"),"a compare-and-set patch with a matching expected old value applies in the native host");
+            var staleRejected=false;
+            var stalePatch=new JavaScriptSerializer().Serialize(new{base_sha256=hash,updates=new object[]{new{command="5",fields=new{height=60},expected=new{height=25}}}});
+            try{type.GetMethod("Apply",flags).Invoke(null,new object[]{original,stalePatch});}
+            catch(TargetInvocationException ex){staleRejected=ex.InnerException is InvalidOperationException;}
+            Check(staleRejected&&Count()==before,"a mismatched expected old value rejects the whole patch without touching the drawing");
         }
         finally{db.Ltscale=previousScale;db.Dimscale=previousDimScale;db.Dimtsz=previousTick;}
     }
