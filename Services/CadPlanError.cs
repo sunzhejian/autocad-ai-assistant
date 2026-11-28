@@ -1,11 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
 namespace AutoCAD.AI.Assistant.Services
 {
     /// <summary>
     /// 借鉴 OpenCADStudio（仅思想，不抄代码）：符号错误码 + 指令路径 + 可重试分类。
-    /// Message 逐字保留既有文案，本类只附加结构化字段，供回执与后续面板/AI修正循环消费。
+    /// Message 保留既有文案，结构化字段用于回执与模型修正。
     /// </summary>
     internal sealed class CadPlanError
     {
@@ -28,6 +29,22 @@ namespace AutoCAD.AI.Assistant.Services
         internal CadPlanError(string code, string path, string field, string message, string stage, string executionState)
         {
             Code = code; Path = path; Field = field; Message = message; Stage = stage; ExecutionState = executionState;
+        }
+
+        internal static CadPlanError Image(string code, string path, string field, string message)
+        {
+            return new CadPlanError(code, path, field, message, "precheck", "not_executed");
+        }
+
+        internal static string JoinMessages(List<CadPlanError> errors)
+        {
+            return errors.Count == 0 ? null : string.Join("\n", errors.ConvertAll(error => error.Message).ToArray());
+        }
+
+        internal string RepairLine()
+        {
+            return "[code=" + Code + " path=" + (Path.Length == 0 ? "root" : Path)
+                + (Field.Length == 0 ? "" : " field=" + Field) + "] " + Message;
         }
 
         /// <summary>把预检错误文案投影为结构化错误；文案不改一字，仅提取路径并分类。</summary>
@@ -64,6 +81,10 @@ namespace AutoCAD.AI.Assistant.Services
             { code = "missing_field"; field = "targetLayer"; }
             else if (detail == "源单位坐标需声明 sourceUnit。")
             { code = "missing_field"; field = "sourceUnit"; }
+            else if (detail.StartsWith("value=", StringComparison.Ordinal) && detail.Contains("实际测得"))
+            { code = "dimension_mismatch"; field = "value"; }
+            else if ((head == "p1" || head == "p2") && (detail.Contains("不在 reference") || detail.Contains("不是XY平面点")))
+            { code = "invalid_geometry"; field = head; }
             else if (detail.Contains("引线缺少 content"))
             { code = "missing_field"; field = "content"; }
             else if (detail.Contains("坐标格式应为") || detail.Contains("个点格式错误"))
@@ -100,7 +121,7 @@ namespace AutoCAD.AI.Assistant.Services
             else if (detail.Contains("最后一个 bulge 必须为 0"))
             { code = "invalid_geometry"; field = "bulges"; }
             else if (detail.Contains("箭头未落在"))
-            { code = "invalid_geometry"; field = "position"; }
+            { code = "invalid_geometry"; field = "points[0]"; }
             else
             { code = "plan_invalid"; field = ""; }
         }
@@ -193,5 +214,11 @@ namespace AutoCAD.AI.Assistant.Services
                 "源图尺寸准确性需人工复核（source_accuracy_verified=false）"
             };
         }
+    }
+
+    /// <summary>Local validation rejected the plan before it ever reached AutoCAD.</summary>
+    internal sealed class CadPlanRejectedException : InvalidOperationException
+    {
+        internal CadPlanRejectedException(string message) : base(message) { }
     }
 }

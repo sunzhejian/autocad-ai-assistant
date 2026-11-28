@@ -247,44 +247,31 @@ namespace AutoCAD.AI.Assistant.Services
             List<ChatMessage> messages, bool image, CancellationToken token, Action<string> progress, string effort)
         {
             string plan = null;
-            string error;
-            try
+            var errors = new List<CadPlanError>();
+            try { plan = CadPlanText.Extract(answer); }
+            catch (InvalidOperationException ex)
             {
-                plan = CadPlanText.Extract(answer);
-                error = plan == null ? null : ValidatePlan(plan, image);
+                errors.Add(new CadPlanError("multiple_plans", "", "", ex.Message, "precheck", "not_executed"));
             }
-            catch (Exception ex) { error = ex.Message; }
-            if (error == null) return answer;
+            if (plan != null) errors = CadPlanValidator.ValidateDetailed(plan, image);
+            if (errors.Count == 0) return answer;
             var originalPlan = plan;
             if (plan != null) DiagnosticsLog.SavePlan(plan);
             if (progress != null) progress("尺寸或计划校验未通过，正在修正一次…");
-            DiagnosticsLog.Write("计划自动修正：" + error);
+            var feedback = string.Join("\n", errors.ConvertAll(issue => issue.RepairLine()).ToArray());
+            DiagnosticsLog.Write("计划自动修正：" + feedback);
             messages.Add(new ChatMessage { role = "assistant", content = answer });
-            messages.Add(new ChatMessage { role = "user", content = "本地校验未通过，尚未执行。一次修正全部问题并返回完整唯一cad计划，勿删除尺寸或伪造文字规避校验。"
-                + (image ? "图片计划须同时补全顶层sourceUnit(mm/cm/m)、coordinateUnit(source)、views(实际可见视图名)，按源单位给出坐标；单位依据图片和用户说明，不得猜测。" : "") + "\n" + error });
+            messages.Add(new ChatMessage { role = "user", content = "本地校验未通过，尚未执行。按下面的指令路径和字段定位（路径从1开始，点号进入块内）；修正问题后返回完整唯一cad计划。保留无关图元，勿删除尺寸或伪造文字规避校验。"
+                + (image ? "图片计划须同时补全顶层sourceUnit(mm/cm/m)、coordinateUnit(source)、views(实际可见视图名)，按源单位给出坐标；单位依据图片和用户说明，不得猜测。" : "") + "\n" + feedback });
             var response = await PostWithRetryAsync(url, key, new ChatRequest { model = model, messages = messages, temperature = 0.1, reasoning_effort = effort }, 240, token).ConfigureAwait(false);
             if (!IsSuccess(response.status)) throw new InvalidOperationException("计划修正失败（" + response.status + "），未执行绘图。");
             var repaired = ExtractContent(response.json);
-            plan = CadPlanText.Extract(repaired);
-            error = plan == null ? "修正后缺少绘图计划。" : ValidatePlan(plan, image);
+            try { plan = CadPlanText.Extract(repaired); }
+            catch (InvalidOperationException ex) { throw new CadPlanRejectedException("修正后校验仍未通过，未执行：" + ex.Message); }
+            var error = plan == null ? "修正后缺少绘图计划。" : CadPlanError.JoinMessages(CadPlanValidator.ValidateDetailed(plan, image));
             if (error == null && originalPlan != null) error = CadGeometryReferences.RepairCoverageError(originalPlan, plan);
-            if (error != null) { if (plan != null) DiagnosticsLog.SavePlan(plan); throw new InvalidOperationException("修正后校验仍未通过，未执行：" + error); }
+            if (error != null) { if (plan != null) DiagnosticsLog.SavePlan(plan); throw new CadPlanRejectedException("修正后校验仍未通过，未执行：" + error); }
             return repaired;
-        }
-
-        private static string ValidatePlan(string plan, bool image)
-        {
-            var error = CadPlanValidator.Validate(plan);
-            if (!image) return error;
-            // A geometric error must not hide missing source units/views from
-            // the single permitted repair; report both on that same request.
-            try
-            {
-                var contract = CadPlanQuality.ImageContractError(plan);
-                if (contract != null) error = error == null ? contract : error + "\n" + contract;
-            }
-            catch { if (error == null) throw; }
-            return error;
         }
 
         private async Task<PostResult> PostWithRetryAsync(string url, string key, ChatRequest body, int timeoutSeconds, CancellationToken token)

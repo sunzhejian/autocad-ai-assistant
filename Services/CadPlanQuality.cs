@@ -106,15 +106,21 @@ namespace AutoCAD.AI.Assistant.Services
             }
         }
 
-        internal static List<string> MaterialLeaderErrors(object[] commands, string prefix)
+        internal static List<string> MaterialLeaderErrors(object[] commands)
         {
             var errors = new List<string>();
-            for (var i = 0; i < commands.Length; i++)
+            CheckMaterialLeaders(commands, "", errors);
+            return errors;
+        }
+
+        private static void CheckMaterialLeaders(object[] commands, string prefix, List<string> errors)
+        {
+            for (var i = 0; i < commands.Length && errors.Count < 12; i++)
             {
                 var c = (Dictionary<string, object>)commands[i];
                 var type = Convert.ToString(c["type"]).ToLowerInvariant();
                 var path = prefix + (i + 1);
-                if (type == "block") { errors.AddRange(MaterialLeaderErrors((object[])c["commands"], path + ".")); continue; }
+                if (type == "block") { CheckMaterialLeaders((object[])c["commands"], path + ".", errors); continue; }
                 if (type != "leader" || !c.ContainsKey("material")) continue;
                 string expected; double paper;
                 if (!HatchMaterialPolicy.TryResolve(Convert.ToString(c["material"]), out expected, out paper))
@@ -137,7 +143,6 @@ namespace AutoCAD.AI.Assistant.Services
                     && (patterns.Contains("DOTS") || patterns.Contains("AR-SAND")));
                 if (!matches) errors.Add("第 " + path + " 条：材料引线箭头未落在 targetLayer 的对应材料填充内（不能落空、指向内孔或用黑块代替材料纹理）。");
             }
-            return errors;
         }
 
         internal static double Number(object value) { return Convert.ToDouble(value, CultureInfo.InvariantCulture); }
@@ -169,23 +174,51 @@ namespace AutoCAD.AI.Assistant.Services
         public static string ImageContractError(string json)
         {
             var root = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.DeserializeObject(json);
-            if (!root.ContainsKey("sourceUnit") || !IsUnit(Convert.ToString(root["sourceUnit"])))
-                return "图片复刻必须声明 sourceUnit（mm/cm/m）；源图单位不明时请说明，停止绘图。";
-            var views = root.ContainsKey("views") ? root["views"] as object[] : null;
-            if (views == null || views.Length == 0) return "图片复刻必须列出实际可见 views 名称，不补画题面要求但未给出的视图。";
-            return CheckImageCommands((object[])root["commands"]);
+            return CadPlanError.JoinMessages(ImageContractErrors(root));
         }
 
-        private static string CheckImageCommands(object[] commands)
+        internal static List<CadPlanError> ImageContractErrors(Dictionary<string, object> root)
         {
-            foreach (Dictionary<string, object> c in commands)
+            var errors = new List<CadPlanError>();
+            var hasUnit = root.ContainsKey("sourceUnit");
+            if (!hasUnit || !IsUnit(Convert.ToString(root["sourceUnit"])))
+                errors.Add(CadPlanError.Image(hasUnit ? "unsupported_value" : "missing_field", "", "sourceUnit",
+                    "图片复刻必须声明 sourceUnit（mm/cm/m）；源图单位不明时请说明，停止绘图。"));
+            var views = root.ContainsKey("views") ? root["views"] as object[] : null;
+            if (views == null || views.Length == 0)
+                errors.Add(CadPlanError.Image("missing_field", "", "views",
+                    "图片复刻必须列出实际可见 views 名称，不补画题面要求但未给出的视图。"));
+            object commands;
+            var remaining = 400;
+            if (root.TryGetValue("commands", out commands))
+                CheckImageCommands(commands as object[], "", 0, ref remaining, errors);
+            return errors;
+        }
+
+        // Metadata is independent of geometry. Traverse defensively even when geometry precheck failed.
+        private static void CheckImageCommands(object[] commands, string prefix, int depth, ref int remaining, List<CadPlanError> errors)
+        {
+            if (commands == null || depth > 8) return;
+            for (var i = 0; i < commands.Length && remaining > 0 && errors.Count < 12; i++)
             {
-                var type = Convert.ToString(c["type"]).ToLowerInvariant();
-                if (type == "block") { var nested = CheckImageCommands((object[])c["commands"]); if (nested != null) return nested; }
-                if (type.StartsWith("dim", StringComparison.Ordinal) && (!c.ContainsKey("value") || !c.ContainsKey("confidence")))
-                    return "图片中的每条尺寸标注需附 value（源图单位）与 confidence（read/inferred/unknown）。";
+                remaining--;
+                var c = commands[i] as Dictionary<string, object>;
+                object rawType;
+                if (c == null || !c.TryGetValue("type", out rawType)) continue;
+                var type = rawType as string;
+                if (type == null) continue;
+                var path = prefix + (i + 1);
+                object nested;
+                if (type.Equals("block", StringComparison.OrdinalIgnoreCase) && c.TryGetValue("commands", out nested))
+                    CheckImageCommands(nested as object[], path + ".", depth + 1, ref remaining, errors);
+                if (!type.StartsWith("dim", StringComparison.OrdinalIgnoreCase)) continue;
+                var hasValue = c.ContainsKey("value");
+                var hasConfidence = c.ContainsKey("confidence");
+                if (!hasValue || !hasConfidence)
+                    errors.Add(CadPlanError.Image("missing_field", path,
+                        !hasValue && !hasConfidence ? "value/confidence" : hasValue ? "confidence" : "value",
+                        "第 " + path + " 条：图片中的每条尺寸标注需附 value（源图单位）与 confidence（read/inferred/unknown）。"));
             }
-            return null;
         }
 
         public static string Describe(string json)

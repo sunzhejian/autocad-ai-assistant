@@ -33,14 +33,17 @@ namespace AutoCAD.AI.Assistant.Services
         }
 
         /// <summary>借鉴 OpenCADStudio（仅思想）：ValidateAll 的结构化投影，文案逐字一致，旧接口不变。</summary>
-        public static List<CadPlanError> ValidateDetailed(string json)
+        public static List<CadPlanError> ValidateDetailed(string json, bool image = false)
         {
+            var messages = new List<string>();
             var errors = new List<CadPlanError>();
-            foreach (var message in ValidateAll(json)) errors.Add(CadPlanError.FromPrecheckMessage(message));
+            var root = ValidateCore(json, messages);
+            foreach (var message in messages) errors.Add(CadPlanError.FromPrecheckMessage(message));
+            if (image && root != null) errors.AddRange(CadPlanQuality.ImageContractErrors(root));
             return errors;
         }
 
-        private static void ValidateCore(string json, List<string> errors)
+        private static Dictionary<string, object> ValidateCore(string json, List<string> errors)
         {
             var serializer = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
             Dictionary<string, object> root;
@@ -50,9 +53,14 @@ namespace AutoCAD.AI.Assistant.Services
             }
             catch (Exception ex)
             {
-                errors.Add("绘图指令不是合法 JSON：" + ex.Message); return;
+                errors.Add("绘图指令不是合法 JSON：" + ex.Message); return null;
             }
+            ValidateRoot(root, errors);
+            return root;
+        }
 
+        private static void ValidateRoot(Dictionary<string, object> root, List<string> errors)
+        {
             if (root == null) { errors.Add("绘图指令必须是 JSON 对象。"); return; }
             var commands = root.ContainsKey("commands") ? root["commands"] as object[] : null;
             if (commands == null) { errors.Add("缺少 commands 数组。"); return; }
@@ -75,21 +83,23 @@ namespace AutoCAD.AI.Assistant.Services
 
             var remaining = 400;
             ValidateCommands(commands, new HashSet<string>(StringComparer.OrdinalIgnoreCase), errors, "", 0, ref remaining);
-            if (errors.Count == 0) errors.AddRange(CadPlanQuality.DimensionErrors(root));
-            if (errors.Count == 0) errors.AddRange(CadPlanQuality.MaterialLeaderErrors(commands, ""));
-            if (errors.Count == 0) errors.AddRange(CadGeometryReferences.Errors(root));
+            // These checks rely on a structurally safe plan, but do not depend on each other.
+            if (errors.Count != 0) return;
+            errors.AddRange(CadPlanQuality.DimensionErrors(root));
+            errors.AddRange(CadPlanQuality.MaterialLeaderErrors(commands));
+            errors.AddRange(CadGeometryReferences.Errors(root));
         }
 
         private static void ValidateCommands(object[] commands, HashSet<string> definedBlocks, List<string> errors,
             string prefix, int depth, ref int remaining)
         {
             if (depth > 8) { errors.Add("块嵌套超过 8 层。"); return; }
-            foreach (var item in commands)
+            for (var index = 0; index < commands.Length; index++)
             {
                 if (--remaining < 0) { errors.Add("指令总数（含块内部）超过上限 400。"); return; }
                 if (errors.Count >= 12) return;
-                var command = item as Dictionary<string, object>;
-                var position = prefix + (Array.IndexOf(commands, item) + 1);
+                var command = commands[index] as Dictionary<string, object>;
+                var position = prefix + (index + 1);
                 if (command == null) { errors.Add("第 " + position + " 条：指令必须是 JSON 对象。"); continue; }
 
                 var type = Text(command, "type").ToLowerInvariant();

@@ -5,7 +5,7 @@
 ![AutoCAD 2024](https://img.shields.io/badge/AutoCAD-2024-red)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
 
-AutoCAD 2024 插件，提供启动绘图工具区和按需打开的 AI 助手，支持兼容 OpenAI Chat Completions 的模型、PDF 赛题导入、图片复刻和结构化几何绘制。当前源码版本 **1.6.4**，.NET Framework 4.8 / Windows x64。
+AutoCAD 2024 插件，提供启动绘图工具区和按需打开的 AI 助手，支持兼容 OpenAI Chat Completions 的模型、PDF 赛题导入、图片复刻和结构化几何绘制。当前源码版本 **1.6.10**，.NET Framework 4.8 / Windows x64。
 
 **AutoCAD 2024 assistant for Windows:** native drawing tools, local vector PDF import, image-to-CAD plans, unit and hatch validation, atomic undo, and OpenAI-compatible model configuration. AI reconstruction still needs human review.
 
@@ -43,6 +43,8 @@ v1.6.3 [修正新加载线型的公英制选择，并支持实际dashLength](doc
 v1.6.4 新增[面积等效点距与原生密度核验](docs/point-spacing-1.6.4-2026-11-12.md)：DOTS/AR-SAND 可用 pointSpacing 控制单位面积点数，不把多线族图案的旧特征大小当成真实点距。保留旧 spacing 行为，实际点数和源图疏密继续独立核对。
 
 新增[大型赛题开工准备](docs/large-drawing-preparation.md)：第六届整页拆分五视图，锁定原图和输入，调用插件模型只审图、保留不确定项；尚未实现全图合并或三维建模。
+
+v1.6.10 [一次反馈多个绘图问题](docs/quality-1.6.10-2026-11-28.md)，给出尺寸、轮廓引用、材料引线和源图信息错误的指令路径及字段。修正未通过就不落图。
 
 [Qwen4 与 auto 同版本三轮对照](docs/qwen4-evaluation-2026-11-12.md)：第六届 3-3 断面分别为 17/18、17/18、18/18 和 14/18、17/18、18/18；模型阶段中位数约 111 秒和 40 秒。两组各一次通过全部选定检查；Qwen 的颗粒纹理仍可能过密，单题结果不代表整体准确率。
 
@@ -97,7 +99,7 @@ v1.2.1 默认关闭命令频次统计；可在“指令集”勾选“统计命�
 
 聊天保留最近 40 条可见消息和 12 条完整上下文消息（实际模型请求仍选最近 8 条）；长消息只展示前 8000 字符。聊天图片在后台解码，最长边 480 像素、最多同时解码 2 张；附件预览最长边 256 像素，模型仍使用原图处理流程。
 
-鼠标移动或选择仍不顺畅时，可输入 `AIPERF` 关闭悬停、命令、填充实时预览和悬停属性提示；执行前保存原值。`AIPERFRESTORE` 恢复原值。备份为本地 `preview-settings.json`，重复启用不会覆盖最初备份。安装按内容哈希并存 DLL，保存图纸后重启 CAD，面板名称应显示 **AI 1.6.4**。详见 [基础性能验收](docs/performance-1.2.1-2026-11-05.md) 与 [大图性能验收](docs/performance-1.2.2-2026-11-06.md)。
+鼠标移动或选择仍不顺畅时，可输入 `AIPERF` 关闭悬停、命令、填充实时预览和悬停属性提示；执行前保存原值。`AIPERFRESTORE` 恢复原值。备份为本地 `preview-settings.json`，重复启用不会覆盖最初备份。安装按内容哈希并存 DLL，保存图纸后重启 CAD，面板名称显示所加载的插件版本。详见 [基础性能验收](docs/performance-1.2.1-2026-11-05.md) 与 [大图性能验收](docs/performance-1.2.2-2026-11-06.md)。
 
 v1.2.2 图片复刻跳过旧图上下文；文字请求最多抽样 512 个图元、读取 128 个简单范围，以 25ms 为扫描目标（单次原生调用不可中断）。返回的类型与范围明确标为抽样，CAD 命令执行中则跳过扫描。面板的缓存读取与计划预检在后台运行，执行前再次核对图形状态。
 
@@ -126,7 +128,7 @@ powershell -File tools\Test-Pdf-Cad.ps1 -SourcePdf '赛题.pdf' -Page 3 -PlotPdf
 .\Install.ps1
 ```
 
-纯逻辑和本地 HTTP 回归不依赖 CAD 许可，在 GitHub Actions 的 Windows 环境执行。原生集成验证需要本机 AutoCAD，使用新建的临时图形。后台验证和复刻统一通过 `run_console.py` 的 `/isolate` 独立配置运行，防止脚本的 `FILEDIA=0` 等设置影响日常 CAD 配置，异常退出也保持隔离。该开关的用途见 [Autodesk 官方说明](https://blog.autodesk.io/getting-started-with-accoreconsole/)。v1.6.4 当前为 342 项纯回归和 71 项原生集成检查；GitHub CI 另执行 PDF worker 测试和提交文件检查，不声称在云端完成有许可的原生 CAD 验证。
+纯逻辑和本地 HTTP 回归不依赖 CAD 许可，在 GitHub Actions 的 Windows 环境执行。原生集成验证需要本机 AutoCAD，使用新建的临时图形。后台验证和复刻统一通过 `run_console.py` 的 `/isolate` 独立配置运行，防止脚本的 `FILEDIA=0` 等设置影响日常 CAD 配置，异常退出也保持隔离。该开关的用途见 [Autodesk 官方说明](https://blog.autodesk.io/getting-started-with-accoreconsole/)。1.6.10 本机通过 457 项离线回归、79 项原生检查与 43 项 Python 检查。GitHub CI 还检查提交文件和 PDF worker；原生验证单独在本机执行。
 
 ## 本地题库复刻
 

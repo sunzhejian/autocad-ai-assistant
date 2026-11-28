@@ -1411,6 +1411,44 @@ internal static class RegressionTests
 
     private static async Task TestRepairEvidence()
     {
+        var duplicatedNull = CadPlanValidator.ValidateDetailed(Plan("null,null"));
+        Check(duplicatedNull.Count == 2 && duplicatedNull[0].Path == "1" && duplicatedNull[1].Path == "2",
+            "repair paths refer to actual array positions even for repeated invalid items");
+        var referenceOutline = "{\"type\":\"rect\",\"id\":\"wall\",\"p1\":[0,0],\"p2\":[10,10]}";
+        var dimension = "{\"type\":\"dimlinear\",\"p1\":[1,1],\"p2\":[9,1],\"position\":[5,20],\"value\":11,\"reference\":\"wall\"}";
+        var leader = "{\"type\":\"leader\",\"points\":[[3,3],[6,6]],\"position\":[9,6],\"content\":\"concrete\",\"material\":\"concrete\",\"targetLayer\":\"C\"}";
+        var mixed = Plan("{\"type\":\"block\",\"name\":\"view\",\"commands\":[" + referenceOutline + "," + dimension + "," + leader + "]}");
+        var fixedMixed = "{\"sourceUnit\":\"mm\",\"views\":[\"section\"],\"commands\":[{\"type\":\"block\",\"name\":\"view\",\"commands\":["
+            + referenceOutline + ",{\"type\":\"dimlinear\",\"p1\":[0,0],\"p2\":[10,0],\"position\":[5,20],"
+            + "\"value\":10,\"confidence\":\"read\",\"reference\":\"wall\"},"
+            + "{\"type\":\"hatch\",\"layer\":\"C\",\"material\":\"concrete\",\"points\":[[0,0],[10,0],[10,10],[0,10]]}," + leader + "]}]}";
+        using (var s = new Server())
+        {
+            s.Response = i => Tuple.Create(200, Reply(i == 1 ? mixed : fixedMixed));
+            var answer = await new OpenAiCompatibleClient().CompleteAsync(Model(s), History(), "", ImagePath);
+            var request = (Dictionary<string, object>)Json.DeserializeObject(s.Requests[1]);
+            var messages = (object[])request["messages"];
+            var feedback = (string)((Dictionary<string, object>)messages[messages.Length - 1])["content"];
+            Check(s.Requests.Count == 2 && CadPlanText.Extract(answer) == fixedMixed && s.Requests[1].Contains("image_url"),
+                "mixed image defects are repaired once with the original image in the request");
+            Check(feedback.Contains("code=dimension_mismatch path=1.2 field=value")
+                && feedback.Contains("code=invalid_geometry path=1.2 field=p1")
+                && feedback.Contains("code=invalid_geometry path=1.3 field=points[0]")
+                && feedback.Contains("code=missing_field path=root field=sourceUnit")
+                && feedback.Contains("code=missing_field path=root field=views")
+                && feedback.Contains("code=missing_field path=1.2 field=confidence"),
+                "one repair gets measurement, contour, material and every detectable source metadata issue at the correct paths");
+        }
+        using (var s = new Server())
+        {
+            s.Response = i => Tuple.Create(200, Reply(mixed));
+            try { await new OpenAiCompatibleClient().CompleteAsync(Model(s), History(), "", ImagePath); Check(false, "unrepaired mixed plan"); }
+            catch (CadPlanRejectedException ex)
+            {
+                Check(s.Requests.Count == 2 && ex.Message.Contains("修正后校验仍未通过") && ex.Message.Contains("第 1.2 条")
+                    && ex.Message.Contains("第 1.3 条"), "unrepaired mixed defects stop without a third attempt and are visible to the user");
+            }
+        }
         var invalid = Plan("{\"type\":\"hatch\",\"points\":[[0,0],[10,0],[10,10],[0,10]],\"holes\":[[[2,2],[8,2],[8,10],[2,10]]]} ");
         var repaired = Plan("{\"type\":\"hatch\",\"points\":[[0,0],[10,0],[10,10],[8,10],[8,2],[2,2],[2,10],[0,10]]}");
         using (var s = new Server())

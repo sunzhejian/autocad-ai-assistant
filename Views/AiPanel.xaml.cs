@@ -487,24 +487,13 @@ namespace AutoCAD.AI.Assistant.Views
                 if (cachedPlan == null && !String.IsNullOrEmpty(_client.LastCompatibilityWarning))
                     display = _client.LastCompatibilityWarning + "\n" + display;
 
-                string validationError = null;
-                if (plan != null)
-                {
-                    validationError = await Task.Run(() => CadPlanValidator.Validate(plan), cancellation);
-                    if (validationError != null)
-                    {
-                        plan = null;
-                        display = display + "\n\n绘图指令未执行：" + validationError;
-                    }
-                }
-
                 streaming = false;
                 assistantItem.Content = display;
                 ChatRetention.Append(_conversation, new ChatItem { IsUser = false, Role = model.Title, Content = answer }, ChatRetention.HistoryLimit);
 
                 if (plan == null)
                 {
-                    StatusText.Text = validationError == null ? DefaultStatus : "绘图指令校验未通过，已跳过执行。";
+                    StatusText.Text = DefaultStatus;
                 }
                 else
                 {
@@ -516,6 +505,8 @@ namespace AutoCAD.AI.Assistant.Views
                         cancellation.ThrowIfCancellationRequested();
                         if (AcApplication.DocumentManager.MdiActiveDocument != targetDocument)
                             throw new InvalidOperationException("活动图形已切换。计划已保存在本地，可切回原图后用 AIPLAN 执行。");
+                        // The client/cache checked the source plan. Preparation still validates
+                        // both the source plan and normalized plan before any CAD write.
                         var prepared = await Task.Run(() => PreparedCadPlan.Create(plan), cancellation);
                         revision.Verify();
                         var message = await CadExecutionQueue.Enqueue(targetDocument, prepared, cancellation, revision);
@@ -541,9 +532,10 @@ namespace AutoCAD.AI.Assistant.Views
                 DiagnosticsLog.Error("对话", ex);
                 streaming = false;
                 assistantItem.Role = ex is OperationCanceledException
-                    ? (cancellation.IsCancellationRequested ? "已取消" : "请求超时") : "请求失败";
+                    ? (cancellation.IsCancellationRequested ? "已取消" : "请求超时")
+                    : ex is CadPlanRejectedException ? "绘图校验未通过" : "请求失败";
                 assistantItem.Content = message;
-                StatusText.Text = message;
+                StatusText.Text = ex is CadPlanRejectedException ? "绘图指令未执行，详见上方指令定位。" : message;
             }
             finally
             {
