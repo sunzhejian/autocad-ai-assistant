@@ -59,6 +59,8 @@ namespace AutoCAD.AI.Assistant.Services
                 var holes = Array(command, "holes");
                 if (holes != null)
                     foreach (var hole in holes) { var ring = hole as object[]; if (ring != null) holeCount += ring.Length; }
+                if (type == "hatch" && HatchBoundaryValidator.IsCircular(command))
+                    holeCount += command.ContainsKey("innerRadius") ? 8 : 4;
                 _inputPoints += pointCount + holeCount;
                 foreach (var field in new[] { "p1", "p2", "center", "position", "point", "origin" })
                     if (command.ContainsKey(field)) _inputPoints++;

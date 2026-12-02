@@ -26,7 +26,7 @@ namespace AutoCAD.AI.Assistant.Services
             "line/polyline可带dashLength（实际最长实段的模型长度，按源坐标单位给出）；执行器按真实线型定义和当前LTSCALE计算该新实体的比例，不改已有图元或线型定义。读取源图中心线/虚线长短节奏时优先指定dashLength，不能只给CENTER名字就认为外观正确；连续线/纯点线不能使用此字段。" +
             "spline{points}；point{position}；text{position,height,content}；mtext{position,height,width,content}；" +
             "hatch{points,holes,material,spacing,pointSpacing,pattern,scale,angle}（holes为内孔多边形数组。材料优先material:riprap块石/gravel碎石/sand砂/earth土/clay粘土/concrete混凝土，自动按当前DIMSCALE控制纸面疏密；spacing可选，指定源坐标单位下的纹理大小；不要用几块孤立多边形代替整个石材区域填充。材料填充与文字、引线分开，保留层间边界与内孔）；dimlinear{p1,p2,position,rotation}；dimaligned{p1,p2,position}；" +
-            "填充拓扑：U形、槽形或向外敞开的空白是外轮廓的凹缺口，应沿真实边界顺序写成一个凹多边形points；holes仅用于完全位于外环内部且不接触外环的封闭孔洞。多视图、相邻构件分别创建填充，不用相互接触或重叠的内孔拼接。保留源尺寸和实际开口，不删除孔洞、不缩小孔洞来规避校验。" +
+            "填充拓扑：同心圆盘/圆环使用hatch{center,radius,innerRadius,pattern,spacing,angle}；radius为外半径，innerRadius为可选的同心孔半径，省略表示实心圆盘区域，指定时必须大于0且小于radius。不可与points/holes混用。按图另画清晰可见的外圆和内圆边线；不要用实心donut或多边形冒充圆形材料填充。U形、槽形或向外敞开的空白是外轮廓的凹缺口，应沿真实边界顺序写成一个凹多边形points；holes仅用于完全位于外环内部且不接触外环的封闭孔洞。多视图、相邻构件分别创建填充，不用相互接触或重叠的内孔拼接。保留源尺寸和实际开口，不删除孔洞、不缩小孔洞来规避校验。" +
             "dimradius{center,point}；dimdiameter{center,point}；block{name,commands}；insert{name,position,rotation,scale}；setvar{name,value}；" +
             "尺寸几何引用：可给line/rect/polyline（直边）/circle增加稳定id；dimlinear/dimaligned可加reference引用同一作用域内实际被测轮廓的id，p1/p2必须在该轮廓上，合法边中点可用。图片中能定位轮廓的线性尺寸优先声明reference；内孔尺寸引用内孔轮廓，不挂在外墙上。id在块内局部唯一；不跨块、不引用含bulges圆弧多段线或hatch，不为通过检查虚构辅助轮廓。只验证本次落图，非持久关联约束。" +
             "矩形整体边长标注优先简写dimlinear{reference,side,position,value,confidence}，side为top/bottom/left/right（世界XY上下左右），省略p1/p2；rotation可省略，若提供须与side一致（上下为0、左右为90）。本地从该rect/rectangle精确计算端点并核对value，不修改原图读数。仅测完整矩形边长；局部长度、斜边和其他曲线仍明确给p1/p2。内孔必须引用实际内孔矩形，不用外框尺寸猜测。" +

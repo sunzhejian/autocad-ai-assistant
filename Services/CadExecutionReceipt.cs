@@ -118,13 +118,11 @@ namespace AutoCAD.AI.Assistant.Services
                     var hatch = entity as Hatch;
                     if (hatch != null)
                     {
-                        var expectedArea = Area((object[])command["points"]);
-                        var holes = command.ContainsKey("holes") ? command["holes"] as object[] : null;
-                        if (holes != null) foreach (object[] hole in holes) expectedArea -= Area(hole);
+                        var expectedArea = HatchBoundaryValidator.ExpectedArea(command, true);
                         var actualArea = hatch.Area;
                         if (expectedArea <= 0 || Double.IsNaN(actualArea) || Double.IsInfinity(actualArea)
                             || Math.Abs(actualArea - expectedArea) > Math.Max(.001, expectedArea * .00001)
-                            || hatch.NumberOfLoops != 1 + (holes == null ? 0 : holes.Length))
+                            || hatch.NumberOfLoops != HatchBoundaryValidator.ExpectedLoops(command))
                             throw new InvalidOperationException("原生填充面积或内孔与计划不一致：第 " + pair.Value + " 条。");
                         record["area_mm2"] = actualArea; record["expected_area_mm2"] = expectedArea;
                         record["loops"] = hatch.NumberOfLoops; record["pattern"] = hatch.PatternName;
@@ -266,13 +264,11 @@ namespace AutoCAD.AI.Assistant.Services
                     {
                         var hatch = entity as Hatch;
                         if (hatch == null) { issues.Add("图元类型不符：期望 Hatch，实际 " + entity.GetType().Name); continue; }
-                        var expectedArea = Area((object[])command["points"]);
-                        var holes = command.ContainsKey("holes") ? command["holes"] as object[] : null;
-                        if (holes != null) foreach (object[] hole in holes) expectedArea -= Area(hole);
+                        var expectedArea = HatchBoundaryValidator.ExpectedArea(command, true);
                         var actualArea = hatch.Area;
                         if (expectedArea <= 0 || Double.IsNaN(actualArea) || Double.IsInfinity(actualArea)
                             || Math.Abs(actualArea - expectedArea) > Math.Max(.001, expectedArea * .00001)
-                            || hatch.NumberOfLoops != 1 + (holes == null ? 0 : holes.Length))
+                            || hatch.NumberOfLoops != HatchBoundaryValidator.ExpectedLoops(command))
                             issues.Add("填充面积或内孔不一致：期望面积=" + expectedArea + "，实际=" + actualArea);
                     }
                 }
@@ -452,16 +448,6 @@ namespace AutoCAD.AI.Assistant.Services
             record["reference_tolerance_mm"] = tolerance;
             record["reference_checked_at_execution"] = true;
             record["persistent_association_created"] = false;
-        }
-        private static double Area(object[] points)
-        {
-            var total = 0.0;
-            for (var i = 0; i < points.Length; i++)
-            {
-                var a = CadPlanQuality.ReadPoint(points[i]); var b = CadPlanQuality.ReadPoint(points[(i + 1) % points.Length]);
-                total += a[0] * b[1] - b[0] * a[1];
-            }
-            return Math.Abs(total) / 2;
         }
         private static double DimensionLength(Dimension dimension, string name)
         {

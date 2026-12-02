@@ -1097,8 +1097,9 @@ namespace AutoCAD.AI.Assistant.Services
 
         private static int AddHatch(Transaction transaction, BlockTableRecord space, Dictionary<string, object> command, string layer)
         {
-            var points = Points(command, "points");
-            if (points.Count < 3) throw new InvalidOperationException("hatch 至少需要 3 个点。");
+            var circular = HatchBoundaryValidator.IsCircular(command);
+            var points = circular ? null : Points(command, "points");
+            var radius = circular ? Number(command, "radius", 0) : 0;
             var pattern = Text(command, "pattern");
             var material = Text(command, "material");
             string presetPattern; double paperSize;
@@ -1111,15 +1112,12 @@ namespace AutoCAD.AI.Assistant.Services
             hatch.SetHatchPattern(HatchPatternType.PreDefined, solid ? "SOLID" : pattern);
             hatch.Associative = false;
             var requestedScale = Number(command, "scale", 0);
-            var autoScale = ComputeHatchScale(points);
+            var autoScale = circular ? Math.Max(0.05, 2 * Math.Sqrt(2) * radius / 100) : ComputeHatchScale(points);
             hatch.PatternScale = solid ? 1.0 : Math.Max(0.01, autoScale * (requestedScale <= 0 ? 1.0 : requestedScale));
             if (command.ContainsKey("pointSpacing"))
             {
                 var target = Number(command, "pointSpacing", 0);
-                var area = PolygonArea(points);
-                if (command.ContainsKey("holes"))
-                    foreach (var hole in (object[])command["holes"])
-                        area -= PolygonArea(Points(new Dictionary<string, object> { { "points", hole } }, "points"));
+                var area = HatchBoundaryValidator.ExpectedArea(command, true);
                 if (target <= 0 || HatchMaterialPolicy.TooDense(area, target))
                     throw new InvalidOperationException("点填充过密或pointSpacing无效，请增加面积等效点距。");
                 hatch.PatternScale = 1;
@@ -1131,7 +1129,7 @@ namespace AutoCAD.AI.Assistant.Services
                 var target = Number(command, "spacing", paperSize * currentScale);
                 if (target <= 0) throw new InvalidOperationException("填充 spacing 必须大于 0。");
                 target *= requestedScale > 0 ? requestedScale : 1;
-                var area = PolygonArea(points);
+                var area = HatchBoundaryValidator.ExpectedArea(command, circular);
                 if (HatchMaterialPolicy.TooDense(area, target)) throw new InvalidOperationException("填充过密，请提高 spacing 或 scale。");
                 hatch.PatternScale = 1;
                 var positives = new List<double>(); var negatives = new List<double>(); var offsets = new List<double>();
@@ -1149,6 +1147,36 @@ namespace AutoCAD.AI.Assistant.Services
             }
             hatch.PatternAngle = Number(command, "angle", 0) * Math.PI / 180.0;
 
+            if (circular)
+            {
+                var center = Point(command, "center");
+                AppendCircularHatchLoop(hatch, HatchLoopTypes.External, center, radius);
+                if (command.ContainsKey("innerRadius"))
+                {
+                    AppendCircularHatchLoop(hatch, HatchLoopTypes.Default, center, Number(command, "innerRadius", 0));
+                    hatch.HatchStyle = HatchStyle.Normal;
+                }
+            }
+            else AppendPolygonHatchLoops(hatch, points, command);
+            hatch.EvaluateHatch(true);
+            ApplyProperties(hatch, command);
+            AppendEntity(space, hatch);
+            transaction.AddNewlyCreatedDBObject(hatch, true);
+            return 1;
+        }
+
+        private static void AppendCircularHatchLoop(Hatch hatch, HatchLoopTypes type, Point3d center, double radius)
+        {
+            // Four exact quarter-circle arcs; a bulge is tan(sweep/4), not a chord approximation.
+            var first = new Point2d(center.X + radius, center.Y);
+            var vertices = new Point2dCollection { first, new Point2d(center.X, center.Y + radius),
+                new Point2d(center.X - radius, center.Y), new Point2d(center.X, center.Y - radius), first };
+            var bulge = Math.Tan(Math.PI / 8);
+            hatch.AppendLoop(type, vertices, new DoubleCollection(new[] { bulge, bulge, bulge, bulge, 0.0 }));
+        }
+
+        private static void AppendPolygonHatchLoops(Hatch hatch, List<Point3d> points, Dictionary<string, object> command)
+        {
             var vertices = new Point2dCollection();
             var bulges = new DoubleCollection();
             foreach (var point in points)
@@ -1182,11 +1210,6 @@ namespace AutoCAD.AI.Assistant.Services
                 }
                 hatch.HatchStyle = HatchStyle.Normal;
             }
-            hatch.EvaluateHatch(true);
-            ApplyProperties(hatch, command);
-            AppendEntity(space, hatch);
-            transaction.AddNewlyCreatedDBObject(hatch, true);
-            return 1;
         }
 
         private static int AddLinearDimension(Transaction transaction, BlockTableRecord space, Database database,
@@ -1311,15 +1334,6 @@ namespace AutoCAD.AI.Assistant.Services
             var diagonal = Math.Sqrt(dx * dx + dy * dy);
             if (diagonal <= 0) return 1.0;
             return Math.Max(0.05, diagonal / 100.0);
-        }
-
-        private static double PolygonArea(List<Point3d> points)
-        {
-            var area = 0.0;
-            var origin = points[0];
-            for (var i = 1; i < points.Count - 1; i++)
-                area += (points[i].X-origin.X)*(points[i+1].Y-origin.Y)-(points[i].Y-origin.Y)*(points[i+1].X-origin.X);
-            return Math.Abs(area)/2;
         }
 
         private static List<Point3d> Points(Dictionary<string, object> command, string key)

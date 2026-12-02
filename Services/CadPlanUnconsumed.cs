@@ -45,7 +45,7 @@ namespace AutoCAD.AI.Assistant.Services
             { "point", new[] { "position" } },
             { "text", new[] { "content", "position", "height", "rotation", "style" } },
             { "mtext", new[] { "content", "position", "height", "width", "rotation", "style" } },
-            { "hatch", new[] { "points", "pattern", "material", "scale", "pointSpacing", "spacing", "holes", "angle" } },
+            { "hatch", new[] { "points", "pattern", "material", "scale", "pointSpacing", "spacing", "holes", "angle", "center", "radius", "innerRadius" } },
             { "donut", new[] { "center", "innerDiameter", "outerDiameter" } },
             { "solid", new[] { "points" } },
             { "leader", new[] { "height", "points", "arrowSize", "content", "position", "material", "targetLayer" } },

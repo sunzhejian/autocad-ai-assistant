@@ -51,6 +51,8 @@ namespace AutoCAD.AI.Assistant.Services
                 if (type != "frame" && type != "layer" && type != "setvar" && type != "standard" && type != "textstyle")
                     foreach (var field in new[] { "radius", "major", "height", "width", "leader", "spacing", "pointSpacing", "innerDiameter", "outerDiameter", "arrowSize", "dashLength" })
                         if (c.ContainsKey(field)) c[field] = CadPlanQuality.Number(c[field]) * factor;
+                if (type == "hatch" && c.ContainsKey("innerRadius"))
+                    c["innerRadius"] = CadPlanQuality.Number(c["innerRadius"]) * factor;
             }
         }
         private static object[] Points(object[] points, double factor)

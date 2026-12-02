@@ -34,3 +34,4 @@ jobs:
           python -m pip install -r requirements-benchmark.txt
           python -m unittest discover -s tests -p test_corpus_benchmark.py -v
           python -m unittest discover -s tests -p test_large_drawing.py -v
+          python -m unittest discover -s tests -p test_annular_section.py -v

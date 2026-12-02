@@ -7,6 +7,38 @@ namespace AutoCAD.AI.Assistant.Services
     /// <summary>Polygon topology checks for the straight-edged hatch protocol.</summary>
     internal static class HatchBoundaryValidator
     {
+        internal static bool IsCircular(Dictionary<string, object> command)
+        {
+            return command.ContainsKey("center") || command.ContainsKey("radius") || command.ContainsKey("innerRadius");
+        }
+
+        internal static int ExpectedLoops(Dictionary<string, object> command)
+        {
+            return 1 + (IsCircular(command) ? (command.ContainsKey("innerRadius") ? 1 : 0)
+                : command.ContainsKey("holes") ? ((object[])command["holes"]).Length : 0);
+        }
+
+        internal static double ExpectedArea(Dictionary<string, object> command, bool subtractHoles)
+        {
+            if (IsCircular(command))
+            {
+                var radius = CadPlanQuality.Number(command["radius"]);
+                var inner = subtractHoles && command.ContainsKey("innerRadius") ? CadPlanQuality.Number(command["innerRadius"]) : 0;
+                return Math.PI * (radius - inner) * (radius + inner);
+            }
+            var area = Area(Points((object[])command["points"]));
+            if (subtractHoles && command.ContainsKey("holes"))
+                foreach (object[] hole in (object[])command["holes"]) area -= Area(Points(hole));
+            return area;
+        }
+
+        private static double Area(List<double[]> points)
+        {
+            var sum = 0d;
+            for (var i = 1; i < points.Count - 1; i++) sum += Cross(points[0], points[i], points[i + 1]);
+            return Math.Abs(sum) / 2;
+        }
+
         public static string Check(Dictionary<string, object> command)
         {
             var rings = new List<List<double[]>> { Points((object[])command["points"]) };
@@ -57,6 +89,13 @@ namespace AutoCAD.AI.Assistant.Services
         }
         internal static bool ContainsMaterial(Dictionary<string, object> command, double[] point)
         {
+            if (IsCircular(command))
+            {
+                var distance = Distance(CadPlanQuality.ReadPoint(command["center"]), point);
+                var outerRadius = CadPlanQuality.Number(command["radius"]);
+                return distance < outerRadius &&
+                    (!command.ContainsKey("innerRadius") || distance > CadPlanQuality.Number(command["innerRadius"]));
+            }
             var outer = Points((object[])command["points"]);
             if (!Inside(point, outer)) return false;
             if (command.ContainsKey("holes"))

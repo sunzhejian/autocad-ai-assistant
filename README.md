@@ -5,7 +5,7 @@
 ![AutoCAD 2024](https://img.shields.io/badge/AutoCAD-2024-red)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
 
-AutoCAD 2024 插件，提供启动绘图工具区和按需打开的 AI 助手，支持兼容 OpenAI Chat Completions 的模型、PDF 赛题导入、图片复刻和结构化几何绘制。当前源码版本 **1.6.10**，.NET Framework 4.8 / Windows x64。
+AutoCAD 2024 插件，提供启动绘图工具区和按需打开的 AI 助手，支持兼容 OpenAI Chat Completions 的模型、PDF 赛题导入、图片复刻和结构化几何绘制。当前源码版本 **1.6.11**，.NET Framework 4.8 / Windows x64。
 
 **AutoCAD 2024 assistant for Windows:** native drawing tools, local vector PDF import, image-to-CAD plans, unit and hatch validation, atomic undo, and OpenAI-compatible model configuration. AI reconstruction still needs human review.
 
@@ -45,6 +45,8 @@ v1.6.4 新增[面积等效点距与原生密度核验](docs/point-spacing-1.6.4-
 新增[大型赛题开工准备](docs/large-drawing-preparation.md)：第六届整页拆分五视图，锁定原图和输入，调用插件模型只审图、保留不确定项；尚未实现全图合并或三维建模。
 
 v1.6.10 [一次反馈多个绘图问题](docs/quality-1.6.10-2026-11-28.md)，给出尺寸、轮廓引用、材料引线和源图信息错误的指令路径及字段。修正未通过就不落图。
+
+v1.6.11 支持原生同心圆材料填充与真实圆孔。第六届 4-4 剖面已由插件 AI 试画，[看实测与尚未复刻的细节](docs/contest-reproduction-2026-12-02.md)。
 
 [Qwen4 与 auto 同版本三轮对照](docs/qwen4-evaluation-2026-11-12.md)：第六届 3-3 断面分别为 17/18、17/18、18/18 和 14/18、17/18、18/18；模型阶段中位数约 111 秒和 40 秒。两组各一次通过全部选定检查；Qwen 的颗粒纹理仍可能过密，单题结果不代表整体准确率。
 

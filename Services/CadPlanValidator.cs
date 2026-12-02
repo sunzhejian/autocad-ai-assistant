@@ -284,7 +284,29 @@ namespace AutoCAD.AI.Assistant.Services
             }
             if (type == "hatch")
             {
-                var error = CheckPoints(command, "points", 3, "填充边界至少需要 3 个点。");
+                var circular = HatchBoundaryValidator.IsCircular(command);
+                string error;
+                if (circular)
+                {
+                    if (command.ContainsKey("points") || command.ContainsKey("holes") || command.ContainsKey("bulges"))
+                        return "圆形填充不能与 points/holes/bulges 混用；同心孔只用 innerRadius。";
+                    error = Point(command, "center") ?? Positive(command, "radius");
+                    if (error != null) return error;
+                    var center = command["center"] as Dictionary<string, object>;
+                    if (center != null && center.ContainsKey("z") && (!IsNumber(center["z"]) || ToNumber(center["z"]) != 0))
+                        return "圆形填充 center 必须在 XY 平面。";
+                    var radius = ToNumber(command["radius"]);
+                    if (radius > 100000000 || radius < 0.000001) return "圆形填充 radius 超出允许范围。";
+                    if (command.ContainsKey("innerRadius"))
+                    {
+                        error = Positive(command, "innerRadius");
+                        if (error != null) return error;
+                        var inner = ToNumber(command["innerRadius"]);
+                        if (inner < 0.000001 || radius - inner <= Math.Max(0.000001, radius * 1e-9))
+                            return "innerRadius 必须小于 radius，且孔和环壁不能退化。";
+                    }
+                }
+                else error = CheckPoints(command, "points", 3, "填充边界至少需要 3 个点。");
                 if (error != null) return error;
                 var material = Text(command, "material");
                 if (material.Length > 0)
@@ -315,7 +337,7 @@ namespace AutoCAD.AI.Assistant.Services
                         if (error != null) return error;
                     }
                 }
-                return HatchBoundaryValidator.Check(command);
+                return circular ? null : HatchBoundaryValidator.Check(command);
             }
             if (type == "dimlinear" || type == "dim")
             {

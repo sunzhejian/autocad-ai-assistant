@@ -59,6 +59,7 @@ internal static class RegressionTests
             TestMaterials();
             TestPointSpacing();
             TestHatchBoundaries();
+            TestCircularHatch();
             TestMaterialLeaders();
             TestPlanUnconsumed();
             TestPlanErrors();
@@ -888,6 +889,29 @@ internal static class RegressionTests
             "untrusted internal dimension-size annotations are discarded before preparation");
         try { CadDimensionSizing.PaperLength(250,0); Check(false,"unknown annotation scale"); }
         catch(InvalidOperationException) { Check(true,"unknown annotation scale cannot silently invent paper lengths"); }
+    }
+
+    private static void TestCircularHatch()
+    {
+        const string annulus = "{\"type\":\"hatch\",\"center\":[200,300],\"radius\":500,\"innerRadius\":400,\"pattern\":\"ANSI31\",\"layer\":\"MATERIAL\"}";
+        var json = "{\"sourceUnit\":\"cm\",\"coordinateUnit\":\"source\",\"commands\":[" + annulus + "]}";
+        var prepared = PreparedCadPlan.Create(json);
+        var cmd = (Dictionary<string, object>)((object[])prepared.Claim()["commands"])[0];
+        var center = CadPlanQuality.ReadPoint(cmd["center"]);
+        Check(center[0] == 2000 && center[1] == 3000 && HatchBoundaryValidator.ExpectedLoops(cmd) == 2
+            && Math.Abs(HatchBoundaryValidator.ExpectedArea(cmd,true) - Math.PI * 9000000) < 1e-6,
+            "prepared annular hatch converts both radii and center into real millimeters");
+        Check(HatchBoundaryValidator.ContainsMaterial(cmd,new[] {6500d,3000})
+            && !HatchBoundaryValidator.ContainsMaterial(cmd,new[] {2000d,3000})
+            && !HatchBoundaryValidator.ContainsMaterial(cmd,new[] {6000d,3000})
+            && !HatchBoundaryValidator.ContainsMaterial(cmd,new[] {7000d,3000}), "material only occupies the circular ring and excludes the bore and both boundaries");
+        Check(CadPlanValidator.Validate(Plan(annulus.Replace("400","500"))) != null
+            && CadPlanValidator.Validate(Plan(annulus.Replace("400","600"))) != null
+            && CadPlanValidator.Validate(Plan(annulus.Replace("400","0"))) != null,
+            "annular hatch rejects degenerate and oversized bores");
+        Check(CadPlanValidator.Validate(Plan(annulus.Replace("\"innerRadius\":400,", "\"holes\":[],"))) != null
+            && CadPlanValidator.Validate(Plan(annulus.Replace("[200,300]", "{\"x\":200,\"y\":300,\"z\":1}"))) != null,
+            "circular hatch refuses mixed boundary encodings and off-plane centers");
     }
 
     private static void TestHatchBoundaries()
