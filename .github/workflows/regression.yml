@@ -35,3 +35,6 @@ jobs:
           python -m unittest discover -s tests -p test_corpus_benchmark.py -v
           python -m unittest discover -s tests -p test_large_drawing.py -v
           python -m unittest discover -s tests -p test_annular_section.py -v
+      - name: Validate canal section CSV to AIPLAN conversion
+        shell: powershell
+        run: python -m unittest discover -s tests -p test_canal_section_plan.py -v

@@ -132,6 +132,8 @@ powershell -File tools\Test-Pdf-Cad.ps1 -SourcePdf '赛题.pdf' -Page 3 -PlotPdf
 
 纯逻辑和本地 HTTP 回归不依赖 CAD 许可，在 GitHub Actions 的 Windows 环境执行。原生集成验证需要本机 AutoCAD，使用新建的临时图形。后台验证和复刻统一通过 `run_console.py` 的 `/isolate` 独立配置运行，防止脚本的 `FILEDIA=0` 等设置影响日常 CAD 配置，异常退出也保持隔离。该开关的用途见 [Autodesk 官方说明](https://blog.autodesk.io/getting-started-with-accoreconsole/)。1.6.10 本机通过 457 项离线回归、79 项原生检查与 43 项 Python 检查。GitHub CI 还检查提交文件和 PDF worker；原生验证单独在本机执行。
 
+渠道和河道断面的已知测点也可直接在本地[从 CSV 生成 AIPLAN 计划](docs/canal-section-plan.md)，无需模型识图。
+
 ## 本地题库复刻
 
 ```powershell
