@@ -53,6 +53,27 @@ class CanalSectionPlanTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(len(json.loads(value)["commands"]), 2)
 
+    def test_water_keeps_exact_surveyed_station_at_level(self):
+        # Subtracting two widely separated stations before adding the offset back
+        # used to put the endpoint just short of the second survey point.
+        run, value = self.run_cli(HEADER + "-12345.678,0\n0.0123456789,1\n2,2\n", level=1)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        commands = json.loads(value)["commands"]
+        self.assertEqual(commands[-1]["points"][-1], commands[1]["points"][1])
+
+    def test_stdout_is_same_plan_as_file_mode(self):
+        rows = HEADER + "0,2\n1,-3\n2,1\n"
+        _, expected = self.run_cli(rows, level=-1)
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "渠道 survey.csv"
+            source.write_text(rows, encoding="utf-8-sig")
+            args = [sys.executable, "-I", "-S", "-X", "utf8", str(SCRIPT), "--stdout",
+                    "--water-level-m=-1", "--", str(source)]
+            result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), json.loads(expected))
+            self.assertEqual(list(source.parent.iterdir()), [source])
+
     def test_rejects_bad_csv_without_creating_output(self):
         for rows in ("x,y\n0,1\n2,3\n", HEADER + "0,1\n0,2\n",
                      HEADER + "2,1\n1,2\n", HEADER + "0,NaN\n1,2\n",

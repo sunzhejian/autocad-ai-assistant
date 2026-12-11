@@ -69,6 +69,12 @@ namespace AutoCAD.AI.Assistant
             doc.Editor.WriteMessage("\n" + message + "\n");
         }
 
+        [CommandMethod("AICANALSECTION", CommandFlags.Modal)]
+        public void ImportCanalSection()
+        {
+            CanalSectionImport.Run(Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument);
+        }
+
         private static PaletteSet _palette;
         private static AiPanel _panel;
 

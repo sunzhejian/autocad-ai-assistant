@@ -90,6 +90,7 @@
     <Compile Include="Services\CadExecutionReceipt.cs" />
     <Compile Include="Services\CadRevisionGuard.cs" />
     <Compile Include="Services\PdfSourceService.cs" />
+    <Compile Include="Services\CanalSectionImport.cs" />
     <Compile Include="Services\PdfDrawingImporter.cs" />
     <Compile Include="Services\CadPlanValidator.cs" />
     <Compile Include="Services\CadPlanQuality.cs" />
@@ -143,5 +144,6 @@
     <Copy SourceFiles="$(ProjectDir)Bundle\PackageContents.xml" DestinationFolder="$(BundleDir)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(BundleDir)\Contents\AutoCAD.AI.Assistant.v2.dll" />
     <Copy SourceFiles="$(ProjectDir)tools\pdf_worker.py" DestinationFolder="$(BundleDir)\Contents" />
+    <Copy SourceFiles="$(ProjectDir)tools\canal_section_plan.py" DestinationFolder="$(BundleDir)\Contents" />
   </Target>
 </Project>

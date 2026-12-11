@@ -10,9 +10,9 @@ $ErrorActionPreference = 'Stop'
 $releaseManifest = Join-Path $PSScriptRoot 'release-manifest.json'
 if (Test-Path -LiteralPath $releaseManifest) {
     $release = Get-Content -LiteralPath $releaseManifest -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($release.schema -ne 1 -or @($release.files).Count -ne 6) { throw 'Invalid release manifest.' }
     $packageRoot = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\') + '\'
-    $expectedPaths = @('Install.ps1','Install.cmd','INSTALL.md','dist/AutoCAD.AI.Assistant.bundle/PackageContents.xml','dist/AutoCAD.AI.Assistant.bundle/Contents/AutoCAD.AI.Assistant.v2.dll','dist/AutoCAD.AI.Assistant.bundle/Contents/pdf_worker.py')
+    $expectedPaths = @('Install.ps1','Install.cmd','INSTALL.md','dist/AutoCAD.AI.Assistant.bundle/PackageContents.xml','dist/AutoCAD.AI.Assistant.bundle/Contents/AutoCAD.AI.Assistant.v2.dll','dist/AutoCAD.AI.Assistant.bundle/Contents/pdf_worker.py','dist/AutoCAD.AI.Assistant.bundle/Contents/canal_section_plan.py')
+    if ($release.schema -ne 1 -or @($release.files).Count -ne $expectedPaths.Count) { throw 'Invalid release manifest.' }
     $seen = @{}
     foreach ($entry in $release.files) {
         if ($entry.path -notin $expectedPaths -or $seen.ContainsKey([string]$entry.path)) { throw 'Unexpected release file.' }
@@ -31,8 +31,11 @@ if ([string]::IsNullOrWhiteSpace($moduleName)) { throw 'Invalid bundle module na
 if (-not (Test-Path (Join-Path $source "Contents\$moduleName"))) {
     throw "Build output not found. Please build Release|x64 first."
 }
-if (-not (Test-Path -LiteralPath (Join-Path $source 'Contents\pdf_worker.py'))) {
-    throw 'PDF worker not found. Rebuild the complete Release bundle first.'
+$workers = @('pdf_worker.py', 'canal_section_plan.py')
+foreach ($worker in $workers) {
+    if (-not (Test-Path -LiteralPath (Join-Path $source "Contents\$worker") -PathType Leaf)) {
+        throw "Missing $worker. Rebuild the complete Release bundle first."
+    }
 }
 
 $srcHash = (Get-FileHash (Join-Path $source "Contents\$moduleName")).Hash
@@ -47,10 +50,16 @@ $installedDll = Join-Path $contents $installedModule
 if (-not (Test-Path -LiteralPath $installedDll) -or (Get-FileHash -LiteralPath $installedDll).Hash -ne $srcHash) {
     Copy-Item -LiteralPath (Join-Path $source "Contents\$moduleName") -Destination $installedDll -Force
 }
-Copy-Item -LiteralPath (Join-Path $source 'Contents\pdf_worker.py') -Destination (Join-Path $contents 'pdf_worker.py') -Force
+foreach ($worker in $workers) {
+    $original = Join-Path $source "Contents\$worker"
+    $installed = Join-Path $contents $worker
+    Copy-Item -LiteralPath $original -Destination $installed -Force
+    if ((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath $installed).Hash) {
+        throw "Installed component differs: $worker"
+    }
+}
 $dstHash = (Get-FileHash -LiteralPath $installedDll).Hash
-$pdfHashMatches = (Get-FileHash (Join-Path $source 'Contents\pdf_worker.py')).Hash -eq (Get-FileHash (Join-Path $Destination 'Contents\pdf_worker.py')).Hash
-if ($srcHash -ne $dstHash -or -not $pdfHashMatches) { throw 'Installed bundle integrity check failed.' }
+if ($srcHash -ne $dstHash) { throw 'Installed bundle integrity check failed.' }
 # Publish the manifest last. Loaded DLLs remain untouched until CAD is restarted.
 $manifest.ApplicationPackage.Components.ComponentEntry.ModuleName = './Contents/' + $installedModule
 $installedManifest = Join-Path $Destination 'PackageContents.xml'
@@ -84,6 +93,6 @@ Get-ChildItem $baseKey -ErrorAction SilentlyContinue | ForEach-Object {
 Write-Host "Installed to: $Destination"
 Write-Host "MODULE=$installedModule"
 Write-Host "DLL_MATCH=$($srcHash -eq $dstHash)"
-Write-Host "PDF_WORKER_MATCH=$pdfHashMatches"
+Write-Host 'PDF_WORKER_MATCH=True CANAL_WORKER_MATCH=True'
 Write-Host "Trusted path registered for AutoCAD profiles."
 Write-Host "Restart AutoCAD 2024 and run command AI."

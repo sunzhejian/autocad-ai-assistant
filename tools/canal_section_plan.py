@@ -4,6 +4,7 @@ import csv
 import json
 import math
 from pathlib import Path
+import sys
 
 
 MAX_POINTS = 10_000
@@ -53,8 +54,13 @@ def water_intervals(points, level):
             continue
         start, end = x0, x1
         if wet0 != wet1:
-            fraction = (level - z0) / (z1 - z0)
-            crossing = min(x1, max(x0, x0 + (x1 - x0) * fraction))
+            # Interpolate from the nearer endpoint. This also preserves a surveyed
+            # station exactly when its elevation equals the supplied water level.
+            if abs(level - z0) <= abs(level - z1):
+                crossing = x0 + (x1 - x0) * ((level - z0) / (z1 - z0))
+            else:
+                crossing = x1 + (x0 - x1) * ((level - z1) / (z0 - z1))
+            crossing = min(x1, max(x0, crossing))
             if wet0:
                 end = crossing
             else:
@@ -89,13 +95,18 @@ def make_plan(points, level=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path, help="UTF-8 CSV with station_m,elevation_m")
-    parser.add_argument("--output", required=True, type=Path, help="new UTF-8 JSON file for AIPLAN")
+    destination = parser.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--output", type=Path, help="new UTF-8 JSON file for AIPLAN")
+    destination.add_argument("--stdout", action="store_true", help="write just the plan to standard output")
     parser.add_argument("--water-level-m", help="optional horizontal water surface in the section's elevation datum")
     args = parser.parse_args(argv)
     try:
         level = metre(args.water_level_m) if args.water_level_m is not None else None
         with args.csv.open(encoding="utf-8-sig", newline="") as stream:
             plan = make_plan(read_points(stream), level)
+        if args.stdout:
+            json.dump(plan, sys.stdout, allow_nan=False, separators=(",", ":"))
+            return 0
         result = json.dumps(plan, ensure_ascii=False, allow_nan=False, indent=2)
         with args.output.open("x", encoding="utf-8") as stream:
             stream.write(result + "\n")

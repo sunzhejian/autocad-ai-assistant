@@ -11,7 +11,7 @@ if ([Diagnostics.FileVersionInfo]::GetVersionInfo($dll).FileVersion -ne ($versio
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $stage = Join-Path $OutputDirectory ('stage-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path (Join-Path $stage 'dist\AutoCAD.AI.Assistant.bundle\Contents') -Force | Out-Null
-$paths = @('Install.ps1','Install.cmd','INSTALL.md','dist/AutoCAD.AI.Assistant.bundle/PackageContents.xml','dist/AutoCAD.AI.Assistant.bundle/Contents/AutoCAD.AI.Assistant.v2.dll','dist/AutoCAD.AI.Assistant.bundle/Contents/pdf_worker.py')
+$paths = @('Install.ps1','Install.cmd','INSTALL.md','dist/AutoCAD.AI.Assistant.bundle/PackageContents.xml','dist/AutoCAD.AI.Assistant.bundle/Contents/AutoCAD.AI.Assistant.v2.dll','dist/AutoCAD.AI.Assistant.bundle/Contents/pdf_worker.py','dist/AutoCAD.AI.Assistant.bundle/Contents/canal_section_plan.py')
 foreach ($path in $paths) {
     $origin = if ($path -eq 'INSTALL.md') { Join-Path $root 'docs\INSTALL.md' } else { Join-Path $root $path }
     Copy-Item -LiteralPath $origin -Destination (Join-Path $stage $path)
@@ -41,4 +41,4 @@ $digest = (Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant()
 ($digest + '  ' + [IO.Path]::GetFileName($zip)) | Set-Content -LiteralPath ($zip + '.sha256') -Encoding ASCII
 Write-Host "PACKAGE=$zip"
 Write-Host "SHA256=$digest"
-Write-Host 'ARCHIVE_FILES=7 VERIFIED=True'
+Write-Host "ARCHIVE_FILES=$($expected.Count) VERIFIED=True"

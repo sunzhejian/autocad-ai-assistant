@@ -5,7 +5,7 @@
 ![AutoCAD 2024](https://img.shields.io/badge/AutoCAD-2024-red)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
 
-AutoCAD 2024 插件，提供启动绘图工具区和按需打开的 AI 助手，支持兼容 OpenAI Chat Completions 的模型、PDF 赛题导入、图片复刻和结构化几何绘制。当前源码版本 **1.6.11**，.NET Framework 4.8 / Windows x64。
+AutoCAD 2024 插件，提供启动绘图工具区和按需打开的 AI 助手，支持兼容 OpenAI Chat Completions 的模型、PDF 赛题导入、图片复刻和结构化几何绘制。当前源码版本 **1.6.12**，.NET Framework 4.8 / Windows x64。
 
 **AutoCAD 2024 assistant for Windows:** native drawing tools, local vector PDF import, image-to-CAD plans, unit and hatch validation, atomic undo, and OpenAI-compatible model configuration. AI reconstruction still needs human review.
 
@@ -132,7 +132,7 @@ powershell -File tools\Test-Pdf-Cad.ps1 -SourcePdf '赛题.pdf' -Page 3 -PlotPdf
 
 纯逻辑和本地 HTTP 回归不依赖 CAD 许可，在 GitHub Actions 的 Windows 环境执行。原生集成验证需要本机 AutoCAD，使用新建的临时图形。后台验证和复刻统一通过 `run_console.py` 的 `/isolate` 独立配置运行，防止脚本的 `FILEDIA=0` 等设置影响日常 CAD 配置，异常退出也保持隔离。该开关的用途见 [Autodesk 官方说明](https://blog.autodesk.io/getting-started-with-accoreconsole/)。1.6.10 本机通过 457 项离线回归、79 项原生检查与 43 项 Python 检查。GitHub CI 还检查提交文件和 PDF worker；原生验证单独在本机执行。
 
-渠道和河道断面的已知测点也可直接在本地[从 CSV 生成 AIPLAN 计划](docs/canal-section-plan.md)，无需模型识图。
+已有实测点时，可在“AI 制图”点击“导入渠道断面”或输入 `AICANALSECTION`，选择 CSV 和水位即可绘图。也支持在命令行保存 AIPLAN 计划。[格式与示例](docs/canal-section-plan.md)
 
 ## 本地题库复刻
 

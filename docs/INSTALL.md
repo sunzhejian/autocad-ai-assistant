@@ -8,7 +8,7 @@
 4. 保存正在编辑的图纸，重启 AutoCAD 2024。启动会显示完整工具区及“AI 制图”选项卡。
 5. 点击“AI 助手 / 图纸复刻”或输入 `AI`。配置模型地址、模型 ID 和密钥后才可发送 AI 请求。
 
-只有 PDF 功能需要本地 Python 与 PyMuPDF。先安装 Python，再运行 `python -m pip install PyMuPDF==1.27.2`；如有多个 Python，可设置 `CADAI_PYTHON` 为所选 `python.exe` 的完整路径。单纯文字/图片 AI 绘图不需要 Python。矢量 PDF 的原生导入无需调用模型。
+渠道测点 CSV 导入使用本机 Python 3 标准库。PDF 处理还需安装 PyMuPDF，可运行 `python -m pip install PyMuPDF==1.27.2`。如有多个 Python，可设置 `CADAI_PYTHON` 为所选 `python.exe` 的完整路径。
 
 安装器首先检查包内文件哈希，再复制插件；最后原子发布加载清单。已被 CAD 加载的旧 DLL 保留，下次启动使用新版本。仅为 AutoCAD 2024 当前用户配置登记插件目录的受信任路径，不修改其他 CAD 版本。
 
@@ -17,6 +17,7 @@
 | 命令 | 用途 |
 | --- | --- |
 | `AI` | 打开助手，选择图片或 PDF |
+| `AICANALSECTION` | 选择渠道测点 CSV，按米输入水位或回车只画断面 |
 | `AIUI` | 恢复完整界面并启用下次启动整理 |
 | `AIUIOFF` | 关闭下次启动整理，保留当前界面 |
 | `AIUIRESTORE` | 恢复首次备份的六项启动偏好，并关闭启动整理 |
