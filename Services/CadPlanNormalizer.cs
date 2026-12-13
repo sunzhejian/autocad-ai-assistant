@@ -39,7 +39,7 @@ namespace AutoCAD.AI.Assistant.Services
                     if (name == "TEXTSIZE" || name == "DIMTXT" || name == "DIMASZ" || name == "DIMEXO" || name == "DIMEXE" || name == "DIMGAP" || name == "DIMTSZ")
                         c["value"] = CadPlanQuality.Number(c["value"]) * factor;
                 }
-                foreach (var field in new[] { "p1", "p2", "center", "position", "point", "origin" })
+                foreach (var field in new[] { "p1", "p2", "center", "position", "point", "origin", "textPosition" })
                     if (c.ContainsKey(field)) c[field] = Point(c[field], factor);
                 if (c.ContainsKey("points")) c["points"] = Points((object[])c["points"], factor);
                 if (c.ContainsKey("holes"))

@@ -62,14 +62,15 @@ namespace AutoCAD.AI.Assistant.Services
                 if (type == "hatch" && HatchBoundaryValidator.IsCircular(command))
                     holeCount += command.ContainsKey("innerRadius") ? 8 : 4;
                 _inputPoints += pointCount + holeCount;
-                foreach (var field in new[] { "p1", "p2", "center", "position", "point", "origin" })
+                foreach (var field in new[] { "p1", "p2", "center", "position", "point", "origin", "textPosition" })
                     if (command.ContainsKey(field)) _inputPoints++;
                 var characters = type == "text" || type == "mtext" || type == "leader" ? Text(command, "content").Length : 0;
                 if (type.StartsWith("dim", StringComparison.Ordinal)) characters += Text(command, "text").Length;
                 if (type == "frame")
                     foreach (var field in new[] { "title", "number", "company", "date" }) characters += Text(command, field).Length;
                 _textCharacters += characters;
-                var entities = type == "line" ? Math.Max(0, pointCount - 1) : type == "frame" ? 100 : 1;
+                var paired = type == "line" && command.ContainsKey("pairs") && Object.Equals(command["pairs"], true);
+                var entities = paired ? pointCount / 2 : type == "line" ? Math.Max(0, pointCount - 1) : type == "frame" ? 100 : 1;
                 _entities += entities;
                 if (type == "hatch") _hatchPoints += pointCount + holeCount;
                 var cost = new Cost { Entities = entities, Work = Math.Max(4, pointCount + holeCount) + characters };

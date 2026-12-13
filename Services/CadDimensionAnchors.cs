@@ -4,7 +4,7 @@ using System.Web.Script.Serialization;
 
 namespace AutoCAD.AI.Assistant.Services
 {
-    /// <summary>Resolve explicit rectangle-side intent, never infer a target or change a source reading.</summary>
+    /// <summary>Resolve explicit anchor geometry without inferring it from the source reading.</summary>
     internal static class CadDimensionAnchors
     {
         internal static string ResolveJson(string json)
@@ -34,7 +34,7 @@ namespace AutoCAD.AI.Assistant.Services
             {
                 var command = commands[i] as Dictionary<string, object>;
                 if (command == null) continue;
-                var type = Text(command, "type").ToLowerInvariant();
+                var type = Text(command, "type").Trim().ToLowerInvariant();
                 if (type != "rect" && type != "rectangle") continue;
                 if (!command.ContainsKey("points")) continue;
                 if (command.ContainsKey("p1") || command.ContainsKey("p2"))
@@ -61,17 +61,46 @@ namespace AutoCAD.AI.Assistant.Services
             {
                 var command = commands[i] as Dictionary<string, object>;
                 if (command == null) continue;
-                var type = Text(command, "type").ToLowerInvariant();
+                var type = Text(command, "type").Trim().ToLowerInvariant();
                 var path = prefix + (i + 1);
                 if (type == "block")
                 {
                     object body;
                     if (command.TryGetValue("commands", out body)) ResolveCommands(body as object[], path + ".", errors, ref changed);
                 }
-                if (!type.StartsWith("dim", StringComparison.Ordinal) || !command.ContainsKey("side")) continue;
-                var error = ResolveCommand(command, type, targets, duplicates);
+                string error;
+                if ((type == "dimradius" || type == "dimdiameter") && !command.ContainsKey("side")
+                    && (command.ContainsKey("angle") || command.ContainsKey("radius")))
+                    error = ResolvePolar(command);
+                else if (type.StartsWith("dim", StringComparison.Ordinal) && command.ContainsKey("side"))
+                    error = ResolveCommand(command, type, targets, duplicates);
+                else continue;
                 if (error != null) errors.Add("第 " + path + " 条：" + error); else changed = true;
             }
+        }
+
+        private static string ResolvePolar(Dictionary<string, object> command)
+        {
+            if (command.ContainsKey("point")) return "point 与 radius/angle 简写不能混用。";
+            object center, radius, angle;
+            if (!command.TryGetValue("center", out center) || !CadPlanValidator.IsPoint(center))
+                return "center 坐标格式应为 [x,y]。";
+            var map = center as Dictionary<string, object>;
+            if (map != null && map.ContainsKey("z") && (!CadPlanValidator.IsNumber(map["z"]) || CadPlanQuality.Number(map["z"]) != 0))
+                return "center 极坐标标注仅支持 XY 平面。";
+            if (!command.TryGetValue("radius", out radius) || !CadPlanValidator.IsNumber(radius)
+                || CadPlanQuality.Number(radius) <= 0 || CadPlanQuality.Number(radius) > 1e8)
+                return "radius 必须是正半径（直径标注也填写半径），不能用 value 反推。";
+            if (!command.TryGetValue("angle", out angle) || !CadPlanValidator.IsNumber(angle)
+                || Math.Abs(CadPlanQuality.Number(angle)) > 360)
+                return "angle 必须是 -360 到 360 度的圆周方向角。";
+            var c = CadPlanQuality.ReadPoint(center);
+            var r = CadPlanQuality.Number(radius);
+            var radians = CadPlanQuality.Number(angle) * Math.PI / 180;
+            command["point"] = new object[] { c[0] + r * Math.Cos(radians), c[1] + r * Math.Sin(radians) };
+            command.Remove("radius");
+            command.Remove("angle");
+            return null;
         }
 
         private static string ResolveCommand(Dictionary<string, object> command, string type,

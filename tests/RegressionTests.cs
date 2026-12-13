@@ -60,6 +60,19 @@ internal static class RegressionTests
             TestPointSpacing();
             TestHatchBoundaries();
             TestCircularHatch();
+            TestCurvedHatch();
+            TestPolarDimensions();
+            TestLinePairs();
+            const string ellipse = "{\"type\":\"ellipse\",\"center\":[0,0],\"major\":900,\"ratio\":0.66666666667,\"startParam\":180,\"endParam\":250}";
+            Check(CadPlanValidator.Validate(Plan(ellipse)) == null && CadPlanValidator.Validate(Plan(ellipse.Replace("250", "180"))) != null
+                && CadPlanValidator.Validate(Plan(ellipse.Replace("250", "361"))) != null
+                && CadPlanValidator.Validate(Plan(ellipse.Replace("startParam", "start"))) != null
+                && CadPlanValidator.Validate(Plan(ellipse.Replace("startParam", "unknown"))) != null,
+                "ellipse arc needs a nondegenerate, bounded parameter interval");
+            Check(CadPlanValidator.Validate(Plan("{\"type\":\"frame\",\"borderOnly\":true,\"size\":\"A3\",\"scale\":\"1:300\"}")) == null
+                && CadPlanValidator.Validate(Plan("{\"type\":\"frame\",\"borderOnly\":true,\"title\":\"conflict\"}")) != null
+                && CadPlanValidator.Validate(Plan("{\"type\":\"frame\",\"borderOnly\":1}")) != null,
+                "custom title block mode requires a boolean and rejects conflicting fields");
             TestMaterialLeaders();
             TestPlanUnconsumed();
             TestPlanErrors();
@@ -912,6 +925,88 @@ internal static class RegressionTests
         Check(CadPlanValidator.Validate(Plan(annulus.Replace("\"innerRadius\":400,", "\"holes\":[],"))) != null
             && CadPlanValidator.Validate(Plan(annulus.Replace("[200,300]", "{\"x\":200,\"y\":300,\"z\":1}"))) != null,
             "circular hatch refuses mixed boundary encodings and off-plane centers");
+    }
+
+    private static void TestLinePairs()
+    {
+        const string line = "{\"type\":\"line\",\"pairs\":true,\"id\":\"rail\",\"points\":[[0,0],[10,0],[10,20],[20,20]]}";
+        var cmd = (Dictionary<string, object>)((object[])PreparedCadPlan.Create(Plan(line)).Claim()["commands"])[0];
+        var segments = (object[])CadReadbackCheck.ExpectedGeometry(cmd)["segments"];
+        Check(segments.Length == 2 && ((double[])segments[1])[1] == 20, "readback expects separate line pairs, no connector");
+        const string dim = ",{\"type\":\"dimlinear\",\"reference\":\"rail\",\"p1\":[10,0],\"p2\":[10,20],\"rotation\":90,\"position\":[22,0]}";
+        Check(CadPlanValidator.Validate(Plan(line + dim)) == null, "dimension may span two real endpoints of paired lines");
+        Check(CadPlanValidator.Validate(Plan(line + dim.Replace("[10,0]", "[10,10]"))) != null,
+            "missing connector cannot be used as a dimension anchor");
+        Check(CadPlanValidator.Validate(Plan(line.Replace("true","false") + dim.Replace("[10,0]", "[10,10]"))) == null,
+            "legacy continuous line still supports an intermediate anchor");
+        Check(CadPlanValidator.Validate(Plan(line.Replace(",[20,20]", ""))) != null
+            && CadPlanValidator.Validate(Plan(line.Replace("[20,20]", "[10,20]"))) != null
+            && CadPlanValidator.Validate(Plan(line.Replace("true", "1"))) != null
+            && CadPlanValidator.Validate(Plan(line.Replace("\"line\"", "\"polyline\""))) != null,
+            "unpaired, degenerate, mistyped or non-line pairs cannot execute");
+    }
+
+    private static void TestPolarDimensions()
+    {
+        const string dim = "{\"type\":\"dimradius\",\"center\":[300,-300],\"radius\":300,\"angle\":135,\"value\":300,\"textPosition\":[90,-60]}";
+        var json = "{\"sourceUnit\":\"cm\",\"coordinateUnit\":\"source\",\"commands\":[" + dim + "]}";
+        var prepared = PreparedCadPlan.Create(json);
+        var cmd = (Dictionary<string, object>)((object[])prepared.Claim()["commands"])[0];
+        var p = CadPlanQuality.ReadPoint(cmd["point"]);
+        var t = CadPlanQuality.ReadPoint(cmd["textPosition"]);
+        Check(Math.Abs(p[0] - (3000 - 3000 / Math.Sqrt(2))) < 1e-8 && Math.Abs(p[0] + p[1]) < 1e-8
+            && t[0] == 900 && t[1] == -600 && !cmd.ContainsKey("angle") && !cmd.ContainsKey("radius"),
+            "oblique radius computes the true end before cm conversion and scales the text position once");
+        Check(CadPlanValidator.Validate(json.Replace("\"radius\":300,\"angle\":135", "\"point\":[88,-88]")) != null,
+            "rounded 299.813 cm radius is still rejected");
+        Check(CadPlanValidator.Validate(json.Replace("dimradius", "dimdiameter")) != null
+            && CadPlanValidator.Validate(json.Replace("dimradius", "dimdiameter").Replace("\"value\":300", "\"value\":600")) == null,
+            "diameter measurement is checked against twice the independently specified radius");
+        foreach (var invalid in new[] { "\"point\":[0,0],\"angle\":135", "\"angle\":false", "\"angle\":361", "\"side\":\"left\"", "\"angle\":null" })
+            Check(CadPlanValidator.Validate(json.Replace("\"angle\":135", invalid)) != null, "invalid polar specification rejected: " + invalid);
+        Check(CadPlanValidator.Validate(json.Replace("\"radius\":300,", "")) != null
+            && CadPlanValidator.Validate(json.Replace("\"radius\":300", "\"radius\":0")) != null,
+            "no radius is inferred from a reading");
+        Check(CadPlanValidator.Validate(json.Replace("[90,-60]", "[90]")) != null, "invalid dimension text position rejected");
+        Check(CadPlanValidator.Validate(Plan("{\"type\":\"block\",\"name\":\"D1\",\"commands\":[" + dim + "]}")) == null,
+            "polar dimensions also resolve in blocks");
+    }
+
+    private static void TestCurvedHatch()
+    {
+        const string cap = "{\"type\":\"hatch\",\"points\":[[0,0],[12,0],[12,10],[0,10]],\"bulges\":[0,1,0,0],\"holes\":[[[2,2],[4,2],[4,4],[2,4]]]}";
+        Func<string, Dictionary<string, object>> parse = s => (Dictionary<string, object>)((object[])PreparedCadPlan.Create(Plan(s)).Claim()["commands"])[0];
+        var cmd = parse(cap);
+        Check(Math.Abs(HatchBoundaryValidator.ExpectedArea(cmd, true) - 116 - 12.5 * Math.PI) < 1e-8,
+            "semicircle adds curved area and preserves rectangular bore");
+        Check(HatchBoundaryValidator.ContainsMaterial(cmd, new[] {15d,5}) && HatchBoundaryValidator.ContainsMaterial(cmd, new[] {12d,5})
+            && !HatchBoundaryValidator.ContainsMaterial(cmd, new[] {17d,5}) && !HatchBoundaryValidator.ContainsMaterial(cmd, new[] {4d,3}),
+            "arc interior and virtual chord accept leaders, real arc and hole edge exclude them");
+        var cut = parse(cap.Replace("[0,1,0,0]", "[0,-1,0,0]"));
+        Check(Math.Abs(HatchBoundaryValidator.ExpectedArea(cut, true) - 116 + 12.5 * Math.PI) < 1e-8
+            && !HatchBoundaryValidator.ContainsMaterial(cut, new[] {9d,5}) && !HatchBoundaryValidator.ContainsMaterial(cut, new[] {12d,5}),
+            "inward arc removes material instead of counting its chord");
+        Check(CadPlanValidator.Validate(Plan(cap.Replace("[[2,2],[4,2],[4,4],[2,4]]", "[[13,4],[14,4],[14,6],[13,6]]"))) == null,
+            "hole can lie entirely in curved cap outside the chord");
+        foreach (var invalid in new[] { "[0,1]", "[0,1.1,0,0]", "[0,null,0,0]", "[0,false,0,0]", "[0,0.00001,0,0]" })
+            Check(CadPlanValidator.Validate(Plan(cap.Replace("[0,1,0,0]", invalid))) != null, "invalid hatch bulges rejected: " + invalid);
+        Check(CadPlanValidator.Validate(Plan(cap.Replace("[0,10]]", "[0,10],[0,0]]").Replace("[0,1,0,0]", "[0,1,0,0,0]"))) != null,
+            "ambiguous duplicated closing point rejected on bulged loop");
+        Check(CadPlanValidator.Validate(Plan(cap.Replace("[[2,2],[4,2],[4,4],[2,4]]", "[[15,4],[17,4],[17,6],[15,6]]"))) != null,
+            "hole edge crosses arc away from chord");
+        Check(CadPlanValidator.Validate(Plan(cap.Replace("[0,1,0,0]", "[0,-1,0,0]").Replace("[[2,2],[4,2],[4,4],[2,4]]", "[[5,4],[7,4],[7,6],[5,6]]"))) != null,
+            "hole tangent to concave arc rejected");
+        const string square = "{\"type\":\"hatch\",\"points\":[[0,0],[10,0],[10,10],[0,10]],\"bulges\":[0,-1,0,-1]}";
+        Check(CadPlanValidator.Validate(Plan(square)) != null, "opposing semicircles cannot touch");
+        Check(CadPlanValidator.Validate(Plan(square.Replace("10,0","9,0").Replace("10,10","9,10"))) != null,
+            "opposing arcs crossing away from endpoints rejected");
+        Check(CadPlanValidator.Validate(Plan(square.Replace("[0,-1,0,-1]", "[-1,-1,0,0]"))) != null,
+            "adjacent arcs sharing a vertex cannot cross again");
+        Check(CadPlanValidator.Validate(Plan(square.Replace("[0,-1,0,-1]", "[0,-1,0,0]").Replace("10,0","4,0").Replace("10,10","4,10"))) != null,
+            "inward arc across the opposite segment rejected");
+        var circle = parse("{\"type\":\"hatch\",\"points\":[[10,0],[0,10],[-10,0],[0,-10]],\"bulges\":[0.414213562373095,0.414213562373095,0.414213562373095,0.414213562373095]}");
+        Check(Math.Abs(HatchBoundaryValidator.ExpectedArea(circle, true) - 100 * Math.PI) < 1e-8,
+            "consecutive quarter arcs sharing a circle are allowed");
     }
 
     private static void TestHatchBoundaries()

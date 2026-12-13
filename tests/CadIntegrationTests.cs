@@ -137,6 +137,7 @@ public sealed class CadIntegrationTests
             }
         }
         var materialBefore=Count();
+        VerifyCurvedSection();
         VerifyPointHatches();
         materialBefore=Count();
         var materials="{\"commands\":[{\"type\":\"hatch\",\"material\":\"gravel\",\"spacing\":50,\"points\":[[20000,0],[21000,0],[21000,200],[20000,200]]},{\"type\":\"hatch\",\"material\":\"gravel\",\"spacing\":50,\"points\":[[20000,500],[25000,500],[25000,700],[20000,700]]}]}";
@@ -630,6 +631,55 @@ public sealed class CadIntegrationTests
             Check(rejected, "drawing unit change invalidates waiting AI result");
         }
         document.Database.Insunits = oldUnits;
+    }
+
+    private void VerifyCurvedSection()
+    {
+        var db = AcApplication.DocumentManager.MdiActiveDocument.Database;
+        var before = Count();
+        var commands = new object[] {
+            new { type="line", layer="ARC_TEST", pairs=true, points=new[]{new[]{0,20},new[]{20,20},new[]{20,40},new[]{40,40}} },
+            new { type="ellipse", layer="ARC_TEST", center=new[]{500,200}, major=90, ratio=2.0/3, startParam=180, endParam=240 },
+            new { type="ellipse", layer="ARC_TEST", center=new[]{500,400}, major=90, ratio=0.5, rotation=30 },
+            new { type="hatch", layer="ARC_TEST", pattern="ANSI31", spacing=30, points=new[]{new[]{0,0},new[]{400,0},new[]{400,200},new[]{0,200}},
+                bulges=new[]{0,1,0,0}, holes=new[]{new[]{new[]{100,20},new[]{160,20},new[]{160,180},new[]{100,180}}} },
+            new { type="dimradius", layer="ARC_TEST", center=new[]{300,-300}, radius=300, angle=135, value=300 },
+            new { type="dimdiameter", layer="ARC_TEST", center=new[]{400,100}, radius=100, angle=-30, value=200 },
+            new { type="dimlinear", layer="ARC_TEST", p1=new[]{100,20}, p2=new[]{160,20}, position=new[]{130,-50},
+                textPosition=new[]{210,-80}, value=60 }
+        };
+        var plan = new JavaScriptSerializer().Serialize(new { sourceUnit="cm", coordinateUnit="source", commands=commands });
+        Check(Run(plan) != null && Count() == before+8, "curved hatch, ellipses, line pairs and polar dimensions commit together");
+        using (var tr = db.TransactionManager.StartTransaction())
+        {
+            var bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            var space = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+            Hatch hatch = null; RadialDimension radial = null; DiametricDimension diameter = null; RotatedDimension linear = null;
+            var lines = new List<Line>();
+            Ellipse arc = null;
+            foreach (ObjectId id in space)
+            {
+                var entity = tr.GetObject(id, OpenMode.ForRead) as Entity;
+                if (entity == null || entity.Layer != "ARC_TEST") continue;
+                if (entity is Line) lines.Add((Line)entity);
+                if (entity is Ellipse && !((Ellipse)entity).Closed) arc = (Ellipse)entity;
+                if (entity is Hatch) hatch = (Hatch)entity;
+                if (entity is RadialDimension) radial = (RadialDimension)entity;
+                if (entity is DiametricDimension) diameter = (DiametricDimension)entity;
+                if (entity is RotatedDimension) linear = (RotatedDimension)entity;
+            }
+            Check(hatch != null && hatch.NumberOfLoops == 2 && Math.Abs(hatch.Area - 7040000 - 500000*Math.PI) < 0.01,
+                "native hatch area includes the true semicircle minus the hole");
+            Check(lines.Count == 2 && lines.TrueForAll(l => Math.Abs(l.Length - 200) < 1e-7
+                && Math.Abs(l.StartPoint.Y - l.EndPoint.Y) < 1e-7), "paired line batch creates exactly two separate horizontal segments");
+            Check(arc != null && arc.StartPoint.DistanceTo(new Point3d(4100,2000,0)) < 1e-6
+                && arc.EndPoint.DistanceTo(new Point3d(4550,2000-300*Math.Sqrt(3),0)) < 1e-6,
+                "native ellipse endpoints follow parametric angles instead of radial angles");
+            Check(radial != null && Math.Abs(radial.Measurement-300)<1e-7 && Math.Abs(radial.ChordPoint.X-(3000-3000/Math.Sqrt(2)))<1e-7
+                && diameter != null && Math.Abs(diameter.Measurement-200)<1e-7, "native radius and diameter preserve oblique endpoints");
+            Check(linear != null && Math.Abs(linear.Measurement-60)<1e-7 && linear.TextPosition.DistanceTo(new Point3d(2100,-800,0))<1e-6
+                && Math.Abs(linear.DimLinePoint.Y+500)<1e-6, "moving native text preserves the dimension line and reading");
+        }
     }
 
     private void VerifyPointHatches()

@@ -523,6 +523,11 @@ namespace AutoCAD.AI.Assistant.Services
             AppendEntity(space, inner);
             transaction.AddNewlyCreatedDBObject(inner, true);
             created++;
+            if (Boolean(command, "borderOnly"))
+            {
+                ApplySheetScale(transaction, database, factor);
+                return created;
+            }
 
             var tx2 = x0 + width - 5 * factor;
             var tx1 = tx2 - 180 * factor;
@@ -858,7 +863,8 @@ namespace AutoCAD.AI.Assistant.Services
         {
             var points = Points(command, "points");
             var count = 0;
-            for (var i = 0; i + 1 < points.Count; i++)
+            var step = Boolean(command, "pairs") ? 2 : 1;
+            for (var i = 0; i + 1 < points.Count; i += step)
             {
                 var line = new Line(points[i], points[i + 1]) { Layer = layer };
                 ApplyProperties(line, command);
@@ -1015,11 +1021,23 @@ namespace AutoCAD.AI.Assistant.Services
             if (ratio <= 0 || ratio > 1) ratio = 0.6;
             var rotation = Number(command, "rotation", 0) * Math.PI / 180.0;
             var majorAxis = new Vector3d(major * Math.Cos(rotation), major * Math.Sin(rotation), 0);
-            var ellipse = new Ellipse(center, Vector3d.ZAxis, majorAxis, ratio, 0, 2 * Math.PI) { Layer = layer };
+            var start = EllipseAngle(Number(command, "startParam", 0), ratio);
+            var end = EllipseAngle(Number(command, "endParam", 360), ratio);
+            var ellipse = new Ellipse(center, Vector3d.ZAxis, majorAxis, ratio, start, end) { Layer = layer };
             ApplyProperties(ellipse, command);
             AppendEntity(space, ellipse);
             transaction.AddNewlyCreatedDBObject(ellipse, true);
             return 1;
+        }
+
+        // The managed constructor expects geometric angles. StartParam/EndParam read back
+        // the parameter of (a*cos(t), b*sin(t)), which differs except on a circle or an axis.
+        private static double EllipseAngle(double parameterDegrees, double ratio)
+        {
+            if (parameterDegrees == 360) return 2 * Math.PI;
+            var t = parameterDegrees * Math.PI / 180;
+            var angle = Math.Atan2(ratio * Math.Sin(t), Math.Cos(t));
+            return angle < 0 ? angle + 2 * Math.PI : angle;
         }
 
         private static int AddSpline(Transaction transaction, BlockTableRecord space, Dictionary<string, object> command, string layer)
@@ -1179,10 +1197,11 @@ namespace AutoCAD.AI.Assistant.Services
         {
             var vertices = new Point2dCollection();
             var bulges = new DoubleCollection();
-            foreach (var point in points)
+            var values = command.ContainsKey("bulges") ? (object[])command["bulges"] : null;
+            for (var i = 0; i < points.Count; i++)
             {
-                vertices.Add(new Point2d(point.X, point.Y));
-                bulges.Add(0);
+                vertices.Add(new Point2d(points[i].X, points[i].Y));
+                bulges.Add(values == null ? 0 : ToNumber(values[i]));
             }
             var first = points[0];
             var last = points[points.Count - 1];
@@ -1283,6 +1302,11 @@ namespace AutoCAD.AI.Assistant.Services
             {
                 if (ApplyModelDimensionSizes(style, sizes)) database.SetDimstyleData(style);
                 dimension.SetDimstyleData(style);
+            }
+            if (command.ContainsKey("textPosition"))
+            {
+                dimension.Dimtmove = 2;
+                dimension.TextPosition = Point(command, "textPosition");
             }
         }
 

@@ -102,8 +102,13 @@ namespace AutoCAD.AI.Assistant.Services
             { code = "unknown_material"; field = "material"; }
             else if (detail.StartsWith("不支持的绘图变量", StringComparison.Ordinal))
             { code = "unknown_variable"; field = "name"; }
-            else if (detail.Contains("材料与 pattern 不一致") || detail.Contains("不能与spacing或scale混用"))
+            else if (detail.Contains("材料与 pattern 不一致") || detail.Contains("不能与spacing或scale混用")
+                || detail.StartsWith("point 与 radius/angle", StringComparison.Ordinal)
+                || detail.StartsWith("borderOnly 自绘", StringComparison.Ordinal))
             { code = "conflicting_fields"; field = head; }
+            else if (head == "pairs" || head == "bulges" || head == "startParam" || head == "endParam"
+                || head == "angle" || head == "radius" || head == "borderOnly")
+            { code = "unsupported_value"; field = head; }
             else if (detail.Contains("仅用于") || detail.Contains("仅支持") || detail.Contains("目前只支持")
                 || detail.Contains("最多支持") || detail.Contains("必须为最多") || detail.Contains("仅核对"))
             { code = "unsupported_value"; field = head; }

@@ -86,6 +86,14 @@ namespace AutoCAD.AI.Assistant.Services
                         record["measurement"] = actual; record["unit_factor"] = dimension.Dimlfac;
                         record["text"] = dimension.DimensionText;
                         record["dimension_scale"] = dimension.Dimscale;
+                        if (command.ContainsKey("textPosition"))
+                        {
+                            var target = CadPlanQuality.ReadPoint(command["textPosition"]);
+                            var textPosition = dimension.TextPosition;
+                            if (textPosition.DistanceTo(new Point3d(target[0], target[1], 0)) > 1e-5)
+                                throw new InvalidOperationException("原生标注文字位置偏移：第 " + pair.Value + " 条。");
+                            record["text_position_mm"] = new[] { textPosition.X, textPosition.Y };
+                        }
                         if (command.ContainsKey("reference"))
                             InspectReference(transaction, dimension, pair.Value, command, record);
                         var sizes = command.ContainsKey("_modelDimensionSizes") ? command["_modelDimensionSizes"] as Dictionary<string, double> : null;
@@ -246,6 +254,12 @@ namespace AutoCAD.AI.Assistant.Services
                     {
                         var dimension = entity as Dimension;
                         if (dimension == null) { issues.Add("图元类型不符：期望 Dimension，实际 " + entity.GetType().Name); continue; }
+                        if (command.ContainsKey("textPosition"))
+                        {
+                            var target = CadPlanQuality.ReadPoint(command["textPosition"]);
+                            if (dimension.TextPosition.DistanceTo(new Point3d(target[0], target[1], 0)) > 1e-5)
+                                issues.Add("提交后标注文字位置与 textPosition 不一致。");
+                        }
                         if (command.ContainsKey("value"))
                         {
                             var actual = dimension.Measurement;
@@ -344,6 +358,17 @@ namespace AutoCAD.AI.Assistant.Services
                     return new Dictionary<string, object> {
                         { "center", new[] { circle.Center.X, circle.Center.Y } }, { "radius", circle.Radius } };
                 }
+                case "ellipse":
+                {
+                    var ellipse = entity as Ellipse;
+                    if (ellipse == null) return null;
+                    return new Dictionary<string, object> {
+                        { "center", new[] { ellipse.Center.X, ellipse.Center.Y } },
+                        { "major_axis", new[] { ellipse.MajorAxis.X, ellipse.MajorAxis.Y } },
+                        { "ratio", ellipse.RadiusRatio },
+                        { "start_deg", ellipse.StartParam * 180 / Math.PI },
+                        { "sweep", (ellipse.EndParam - ellipse.StartParam) * 180 / Math.PI } };
+                }
                 case "arc":
                 {
                     var arc = entity as Arc;
@@ -388,6 +413,7 @@ namespace AutoCAD.AI.Assistant.Services
             switch (type)
             {
                 case "circle": return "Circle";
+                case "ellipse": return "Ellipse";
                 case "arc": return "Arc";
                 case "text": return "DBText";
                 case "mtext": return "MText";

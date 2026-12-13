@@ -155,6 +155,18 @@ namespace AutoCAD.AI.Assistant.Services
         private static string CheckCommand(string type, Dictionary<string, object> command, HashSet<string> definedBlocks)
         {
             if (command.ContainsKey("pointSpacing") && type != "hatch") return "pointSpacing仅用于hatch的面积等效点距。";
+            if (command.ContainsKey("pairs") && (type != "line" || !(command["pairs"] is bool)))
+                return "pairs 仅用于 line，必须为布尔值。";
+            if (command.ContainsKey("textPosition"))
+            {
+                if (!type.StartsWith("dim", StringComparison.Ordinal) || type == "dimangular")
+                    return "textPosition 仅用于线性、对齐、半径与直径标注。";
+                var positionError = Point(command, "textPosition");
+                if (positionError != null) return positionError;
+                var map = command["textPosition"] as Dictionary<string, object>;
+                if (map != null && map.ContainsKey("z") && (!IsNumber(map["z"]) || ToNumber(map["z"]) != 0))
+                    return "textPosition 仅支持 XY 平面。";
+            }
             if (command.ContainsKey("dashLength"))
             {
                 if (type != "line" && type != "polyline") return "dashLength目前仅用于line/polyline的实际最长实段。";
@@ -186,6 +198,13 @@ namespace AutoCAD.AI.Assistant.Services
             if (type == "line" || type == "polyline")
             {
                 var error = CheckPoints(command, "points", 2, "缺少 points 坐标（至少 2 个点）。");
+                if (error == null && command.ContainsKey("pairs") && (bool)command["pairs"])
+                {
+                    var pairs = (object[])command["points"];
+                    if (pairs.Length % 2 != 0) return "pairs 模式的 points 必须成对提供。";
+                    for (var k = 0; k < pairs.Length; k += 2)
+                        if (Distance(pairs[k], pairs[k + 1]) < 1e-8) return "pairs 第 " + (k / 2 + 1) + " 对端点重合。";
+                }
                 if (type == "polyline" && command.ContainsKey("closed") && !(command["closed"] is bool)) return "closed 必须为布尔值。";
                 if (command.ContainsKey("width") && (!IsNumber(command["width"]) || ToNumber(command["width"]) < 0)) return "width 不得小于 0。";
                 if (error != null || type != "polyline" || !command.ContainsKey("bulges")) return error;
@@ -267,9 +286,17 @@ namespace AutoCAD.AI.Assistant.Services
             }
             if (type == "ellipse")
             {
-                var error = Point(command, "center");
+                if (command.ContainsKey("start") || command.ContainsKey("end"))
+                    return "椭圆弧请用参数角 startParam 和 endParam（度），不能使用圆弧的 start/end。";
+                var error = Point(command, "center") ?? Positive(command, "major");
                 if (error != null) return error;
-                return Positive(command, "major");
+                if (!command.ContainsKey("startParam") && !command.ContainsKey("endParam")) return null;
+                error = Numeric(command, "startParam") ?? Numeric(command, "endParam");
+                if (error != null) return error;
+                var start = ToNumber(command["startParam"]); var end = ToNumber(command["endParam"]);
+                if (start < 0 || end > 360 || end - start < 0.00001)
+                    return "startParam 和 endParam 须满足 0 ≤ 起点 < 终点 ≤ 360 度，弧段不能退化。";
+                return null;
             }
             if (type == "point")
             {
@@ -353,6 +380,13 @@ namespace AutoCAD.AI.Assistant.Services
             }
             if (type == "frame")
             {
+                if (command.ContainsKey("borderOnly"))
+                {
+                    if (!(command["borderOnly"] is bool)) return "borderOnly 需要布尔值。";
+                    if ((bool)command["borderOnly"])
+                        foreach (var field in new[] { "title", "number", "company", "date" })
+                            if (command.ContainsKey(field)) return "borderOnly 自绘标题栏时不能同时指定 " + field + "。";
+                }
                 var size = Text(command, "size").ToUpperInvariant();
                 if (size.Length > 0 && size != "A0" && size != "A1" && size != "A2" && size != "A3" && size != "A4")
                 {
@@ -438,7 +472,7 @@ namespace AutoCAD.AI.Assistant.Services
             return IsNumber(command[key]) ? null : key + " 必须是数字。";
         }
 
-        private static bool IsPoint(object value)
+        internal static bool IsPoint(object value)
         {
             var array = value as object[];
             if (array != null) return array.Length == 2 && Coordinate(array[0]) && Coordinate(array[1]);
@@ -450,7 +484,7 @@ namespace AutoCAD.AI.Assistant.Services
             return false;
         }
 
-        private static bool IsNumber(object value)
+        internal static bool IsNumber(object value)
         {
             if (value == null) return false;
             double parsed;

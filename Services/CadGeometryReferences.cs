@@ -185,7 +185,8 @@ namespace AutoCAD.AI.Assistant.Services
                 closed=type=="polyline"&&c.ContainsKey("closed")&&(bool)c["closed"];
             }
             var nearest=Double.MaxValue;
-            for(var i=0;i<points.Count-1;i++)nearest=Math.Min(nearest,SegmentDistance(point,points[i],points[i+1]));
+            var step = type == "line" && c.ContainsKey("pairs") && Object.Equals(c["pairs"], true) ? 2 : 1;
+            for(var i=0;i<points.Count-1;i+=step)nearest=Math.Min(nearest,SegmentDistance(point,points[i],points[i+1]));
             if(closed)nearest=Math.Min(nearest,SegmentDistance(point,points[points.Count-1],points[0]));
             return nearest;
         }

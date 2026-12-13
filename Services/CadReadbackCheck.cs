@@ -19,9 +19,10 @@ namespace AutoCAD.AI.Assistant.Services
                 {
                     var points = PointList(command, "points");
                     if (points == null || points.Count < 2) return null;
-                    var segments = new object[points.Count - 1];
-                    for (var i = 0; i + 1 < points.Count; i++)
-                        segments[i] = new[] { points[i][0], points[i][1], points[i + 1][0], points[i + 1][1] };
+                    var step = Boolean(command, "pairs") ? 2 : 1;
+                    var segments = new object[step == 2 ? points.Count / 2 : points.Count - 1];
+                    for (var i = 0; i + 1 < points.Count; i += step)
+                        segments[i / step] = new[] { points[i][0], points[i][1], points[i + 1][0], points[i + 1][1] };
                     return new Dictionary<string, object> { { "segments", segments } };
                 }
                 case "polyline":
@@ -80,6 +81,19 @@ namespace AutoCAD.AI.Assistant.Services
                     if (center == null || radius <= 0) return null;
                     return new Dictionary<string, object> {
                         { "center", new[] { center[0], center[1] } }, { "radius", radius } };
+                }
+                case "ellipse":
+                {
+                    var center = ToPoint(command.ContainsKey("center") ? command["center"] : null);
+                    if (center == null) return null;
+                    var major = Number(command, "major", 0);
+                    var rotation = Number(command, "rotation", 0) * Math.PI / 180;
+                    return new Dictionary<string, object> {
+                        { "center", new[] { center[0], center[1] } },
+                        { "major_axis", new[] { major * Math.Cos(rotation), major * Math.Sin(rotation) } },
+                        { "ratio", Number(command, "ratio", 0.6) },
+                        { "start_deg", Number(command, "startParam", 0) },
+                        { "sweep", Number(command, "endParam", 360) - Number(command, "startParam", 0) } };
                 }
                 case "arc":
                 {
