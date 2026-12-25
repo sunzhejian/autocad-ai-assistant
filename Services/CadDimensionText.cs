@@ -4,6 +4,7 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
 using Box = AutoCAD.AI.Assistant.Services.DimensionTextLayout.Box;
 using Label = AutoCAD.AI.Assistant.Services.DimensionTextLayout.Label;
+using Segment = AutoCAD.AI.Assistant.Services.DimensionTextLayout.Segment;
 
 namespace AutoCAD.AI.Assistant.Services
 {
@@ -11,7 +12,8 @@ namespace AutoCAD.AI.Assistant.Services
     internal sealed class CadDimensionText
     {
         private readonly List<Label> _labels = new List<Label>();
-        private readonly List<Box> _lines = new List<Box>();
+        private readonly List<Segment> _lines = new List<Segment>();
+        private readonly List<string[]> _crossings = new List<string[]>();
         private readonly List<Box> _fills = new List<Box>();
         private readonly Dictionary<Label, Dimension> _targets = new Dictionary<Label, Dimension>();
         private readonly Dictionary<string, Point3d> _positions = new Dictionary<string, Point3d>();
@@ -19,6 +21,8 @@ namespace AutoCAD.AI.Assistant.Services
         private readonly List<string[]> _remainingPairs = new List<string[]>();
         private Box? _frame;
         private int _before, _after, _skipped;
+        private int _crossedBefore;
+        internal int CrossedAfter { get; private set; }
         internal int Moved { get { return _changes.Count; } }
         internal int Remaining { get { return _after; } }
 
@@ -26,6 +30,8 @@ namespace AutoCAD.AI.Assistant.Services
         {
             return new { scope = "batch_model_space_dimension_vs_text_bounds", labels = _labels.Count, unavailable = _skipped,
                 overlaps_before = _before, overlaps_after = _after, moved = Moved, changes = _changes,
+                line_crossed_labels_before = _crossedBefore, line_crossed_labels_after = CrossedAfter,
+                line_crossing_pairs_first_16 = _crossings,
                 remaining_command_pairs_first_16 = _remainingPairs };
         }
 
@@ -42,15 +48,12 @@ namespace AutoCAD.AI.Assistant.Services
             return new Box((low.X + high.X) / 2, (low.Y + high.Y) / 2, high.X - low.X, high.Y - low.Y);
         }
 
-        private static void LineBox(List<Box> lines, Point3d a, Point3d b)
+        private static void AddStroke(List<Segment> lines, Point3d a, Point3d b, string path = null)
         {
-            // Exact axis-aligned line obstacles only. Do not treat an entire
-            // sloping segment's bounding rectangle as an occupied area.
-            if (Math.Abs(a.X-b.X) > 1e-7 && Math.Abs(a.Y-b.Y) > 1e-7) return;
-            lines.Add(new Box((a.X+b.X)/2, (a.Y+b.Y)/2, Math.Abs(a.X-b.X), Math.Abs(a.Y-b.Y)));
+            lines.Add(new Segment(a.X, a.Y, b.X, b.Y, path));
         }
 
-        private static Box? Measure(Transaction tr, Dimension dimension, List<Box> lines)
+        private static Box? Measure(Transaction tr, Dimension dimension, List<Segment> lines)
         {
             var block = tr.GetObject(dimension.DimBlockId, OpenMode.ForRead) as BlockTableRecord;
             if (block == null) return null;
@@ -65,7 +68,7 @@ namespace AutoCAD.AI.Assistant.Services
                     result = b;
                 }
                 var line = e as Line;
-                if (lines != null && line != null) LineBox(lines, line.StartPoint, line.EndPoint);
+                if (lines != null && line != null) AddStroke(lines, line.StartPoint, line.EndPoint);
             }
             return result;
         }
@@ -83,7 +86,7 @@ namespace AutoCAD.AI.Assistant.Services
             label.Vertical = Math.Abs(Math.Sin(angle)) > .5;
             label.AnchorX = label.Vertical ? p.X : (a.X + b.X) / 2;
             label.AnchorY = label.Vertical ? (a.Y + b.Y) / 2 : p.Y;
-            label.Movable = true;
+            label.Linear = true;
         }
 
         internal void Arrange(Transaction tr, Dictionary<ObjectId, string> objects,
@@ -104,13 +107,14 @@ namespace AutoCAD.AI.Assistant.Services
                         Box? extent = d == null ? (Box?)Bounds(entity) : Measure(tr, d, _lines);
                         if (!extent.HasValue) { _skipped++; continue; }
                         var label = new Label { Path = pair.Value, Bounds = extent.Value, PlainText = d == null };
-                        if (d != null && !command.ContainsKey("textPosition") && d.Normal.IsEqualTo(Vector3d.ZAxis))
+                        if (d != null && d.Normal.IsEqualTo(Vector3d.ZAxis))
                             Anchor(label, d);
+                        label.Movable = label.Linear && !command.ContainsKey("textPosition");
                         _labels.Add(label);
                         if (label.Movable) _targets.Add(label, d);
                     }
                     var line = entity as Line;
-                    if (line != null) LineBox(_lines, line.StartPoint, line.EndPoint);
+                    if (line != null) AddStroke(_lines, line.StartPoint, line.EndPoint, pair.Value);
                     if (entity is Hatch) _fills.Add(Bounds(entity));
                     var polyline = entity as Polyline;
                     if (polyline == null) continue;
@@ -118,12 +122,13 @@ namespace AutoCAD.AI.Assistant.Services
                         && entity.Layer == "图框" && !_frame.HasValue) _frame = Bounds(polyline);
                     var count = polyline.NumberOfVertices;
                     for (int i = 0; i < (polyline.Closed ? count : count-1); i++)
-                        if (polyline.GetBulgeAt(i) == 0) LineBox(_lines, polyline.GetPoint3dAt(i), polyline.GetPoint3dAt((i+1)%count));
+                        if (polyline.GetBulgeAt(i) == 0) AddStroke(_lines, polyline.GetPoint3dAt(i), polyline.GetPoint3dAt((i+1)%count), pair.Value);
                 }
                 catch (Autodesk.AutoCAD.Runtime.Exception) { _skipped++; }
             }
             _before = DimensionTextLayout.Count(_labels);
-            if (_before == 0) return;
+            _crossedBefore = DimensionTextLayout.CountCrossings(_labels, _lines);
+            if (_before == 0 && _crossedBefore == 0) return;
             // Prefer moving labels already displaced outside their measured span by
             // the native fit rules. Keep labels which already align with their span.
             _labels.Sort(delegate(Label a, Label b) {
@@ -175,6 +180,7 @@ namespace AutoCAD.AI.Assistant.Services
                     updated = Measure(tr, d, null);
                 }
                 if (!updated.HasValue || DimensionTextLayout.Collides(label, updated.Value, _labels, 0)
+                    || DimensionTextLayout.Crossing(updated.Value, _lines) != null
                     || _fills.Exists(fill => updated.Value.Overlaps(fill, 0))
                     || (_frame.HasValue && !_frame.Value.Contains(updated.Value)))
                 {
@@ -192,6 +198,7 @@ namespace AutoCAD.AI.Assistant.Services
                     text_center_mm = new[] { label.Bounds.X, label.Bounds.Y }, native_leader_mode = leader });
             }
             _after = DimensionTextLayout.Count(_labels, _remainingPairs);
+            CrossedAfter = DimensionTextLayout.CountCrossings(_labels, _lines, _crossings);
         }
     }
 }

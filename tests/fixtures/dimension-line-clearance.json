@@ -1,0 +1,18 @@
+{
+  "sourceUnit":"mm", "coordinateUnit":"source", "autoDimensionText":true,
+  "commands":[
+    {"type":"standard"},
+    {"type":"setvar","name":"DIMSCALE","value":1},
+    {"type":"setvar","name":"DIMTXT","value":4},
+    {"type":"setvar","name":"DIMGAP","value":1},
+    {"type":"rect","layer":"轮廓","p1":[0,0],"p2":[80,24],"id":"r0"},
+    {"type":"dimlinear","layer":"标注","position":[40,40],"reference":"r0","side":"top","value":80,"confidence":"read"},
+    {"type":"rect","layer":"轮廓","p1":[115,0],"p2":[195,24],"id":"r1"},
+    {"type":"dimlinear","layer":"标注","position":[155,40],"reference":"r1","side":"top","value":80,"confidence":"read"},
+    {"type":"rect","layer":"轮廓","p1":[230,0],"p2":[310,24],"id":"r2"},
+    {"type":"dimlinear","layer":"标注","position":[270,40],"reference":"r2","side":"top","value":80,"confidence":"read"},
+    {"type":"line","points":[[4,13],[72,70]],"layer":"轮廓"},
+    {"type":"polyline","points":[[140,44],[170,44],[175,27]],"layer":"轮廓"},
+    {"type":"line","points":[[233,25],[253,46]],"layer":"轮廓"}
+  ]
+}

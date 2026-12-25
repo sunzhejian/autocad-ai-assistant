@@ -96,7 +96,8 @@ namespace AutoCAD.AI.Assistant.Services
                             CadExecutionPrep.PrepareLinetypes(commands, automaticLinetypeScale / Math.Max(1e-9, database.Ltscale));
                         var unit = root.ContainsKey("sourceUnit") ? Convert.ToString(root["sourceUnit"]) : "mm";
                         CadExecutionPrep.PrepareDimensionUnits(commands, 1.0 / CadPlanQuality.UnitFactor(unit));
-                        ExecuteCommands(commands, transaction, database, table, space, layerTable, layers, ref created, ref applied, errors, receipt, "");
+                        using (var styles = new DimStyleCache(transaction, database))
+                            ExecuteCommands(commands, transaction, database, table, space, layerTable, layers, ref created, ref applied, errors, receipt, "", styles);
                         using (var finalStyle = database.GetDimstyleData())
                             if (ApplyModelDimensionSizes(finalStyle, prepared.FinalModelDimensionSizes)) database.SetDimstyleData(finalStyle);
                         database.Insunits = UnitsValue.Millimeters;
@@ -104,9 +105,13 @@ namespace AutoCAD.AI.Assistant.Services
                         if (root.ContainsKey("autoDimensionText") ? (bool)root["autoDimensionText"]
                             : modelWasEmpty && views != null && views.Length > 0)
                         {
-                            receipt.ArrangeDimensionText(transaction, space.ObjectId);
-                            if (receipt.Layout.Moved > 0 || receipt.Layout.Remaining > 0)
-                                layoutSummary = " 标注文字避让 " + receipt.Layout.Moved + " 处，仍有 " + receipt.Layout.Remaining + " 对文字包围框相交。";
+                            if (receipt.HasModelDimensions)
+                            {
+                                receipt.ArrangeDimensionText(transaction, space.ObjectId);
+                                if (receipt.Layout.Moved > 0 || receipt.Layout.Remaining > 0 || receipt.Layout.CrossedAfter > 0)
+                                    layoutSummary = " 标注文字避让 " + receipt.Layout.Moved + " 处，仍有 " + receipt.Layout.Remaining
+                                        + " 对文字框相交、" + receipt.Layout.CrossedAfter + " 处线性标注压线。";
+                            }
                         }
                         receipt.Inspect(transaction);
                         if (receipt.UnmatchedRadialPaths.Count > 0)
@@ -210,7 +215,7 @@ namespace AutoCAD.AI.Assistant.Services
 
         private static void ExecuteCommands(object[] commands, Transaction transaction, Database database, BlockTable blockTable,
             BlockTableRecord space, LayerTable layerTable, HashSet<string> layers, ref int created, ref int applied, List<string> errors,
-            CadExecutionReceipt receipt, string prefix)
+            CadExecutionReceipt receipt, string prefix, DimStyleCache styles)
         {
             for (var index = 0; index < commands.Length; index++)
             {
@@ -223,6 +228,7 @@ namespace AutoCAD.AI.Assistant.Services
                     var type = Text(command, "type").ToLowerInvariant();
                     if (type.Length == 0) continue;
 
+                    if (type == "setvar" || type == "standard" || type == "frame") styles.Invalidate();
                     if (type == "layer")
                     {
                         var name = Text(command, "name");
@@ -266,14 +272,13 @@ namespace AutoCAD.AI.Assistant.Services
 
                     if (type == "block")
                     {
-                        created += DefineBlock(transaction, database, blockTable, layerTable, layers, command, errors, index, receipt, path);
+                        created += DefineBlock(transaction, database, blockTable, layerTable, layers, command, errors, index, receipt, path, styles);
                         continue;
                     }
 
                     var layerName = Text(command, "layer");
                     if (string.IsNullOrWhiteSpace(layerName)) layerName = "0";
-                    EnsureLayer(transaction, database, layerTable, layerName, 7, null, 0);
-                    layers.Add(layerName);
+                    if (layers.Add(layerName)) EnsureLayer(transaction, database, layerTable, layerName, 7, null, 0);
 
                     switch (type)
                     {
@@ -293,7 +298,7 @@ namespace AutoCAD.AI.Assistant.Services
                             created += AddLeader(transaction, space, database, command, layerName);
                             break;
                         case "dimangular":
-                            created += AddAngularDimension(transaction, space, database, command, layerName);
+                            created += AddAngularDimension(transaction, space, styles, command, layerName);
                             break;
                         case "rect":
                         case "rectangle":
@@ -329,16 +334,16 @@ namespace AutoCAD.AI.Assistant.Services
                             break;
                         case "dimlinear":
                         case "dim":
-                            created += AddLinearDimension(transaction, space, database, command, layerName);
+                            created += AddLinearDimension(transaction, space, styles, command, layerName);
                             break;
                         case "dimaligned":
-                            created += AddAlignedDimension(transaction, space, database, command, layerName);
+                            created += AddAlignedDimension(transaction, space, styles, command, layerName);
                             break;
                         case "dimradius":
-                            created += AddRadialDimension(transaction, space, database, command, layerName);
+                            created += AddRadialDimension(transaction, space, styles, command, layerName);
                             break;
                         case "dimdiameter":
-                            created += AddDiameterDimension(transaction, space, database, command, layerName);
+                            created += AddDiameterDimension(transaction, space, styles, command, layerName);
                             break;
                         case "insert":
                             created += AddBlockReference(transaction, space, blockTable, command, layerName);
@@ -782,7 +787,7 @@ namespace AutoCAD.AI.Assistant.Services
         }
 
         private static int DefineBlock(Transaction transaction, Database database, BlockTable blockTable, LayerTable layerTable,
-            HashSet<string> layers, Dictionary<string, object> command, List<string> errors, int index, CadExecutionReceipt receipt, string path)
+            HashSet<string> layers, Dictionary<string, object> command, List<string> errors, int index, CadExecutionReceipt receipt, string path, DimStyleCache styles)
         {
             var name = Text(command, "name");
             if (string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException("block 缺少 name。");
@@ -799,7 +804,7 @@ namespace AutoCAD.AI.Assistant.Services
             var created = 0;
             var applied = 0;
             var innerLayers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            ExecuteCommands(inner, transaction, database, blockTable, record, layerTable, innerLayers, ref created, ref applied, errors, receipt, path + ".");
+            ExecuteCommands(inner, transaction, database, blockTable, record, layerTable, innerLayers, ref created, ref applied, errors, receipt, path + ".", styles);
             foreach (var layer in innerLayers) layers.Add(layer);
             return created;
         }
@@ -952,11 +957,11 @@ namespace AutoCAD.AI.Assistant.Services
             return 1;
         }
 
-        private static int AddAngularDimension(Transaction transaction, BlockTableRecord space, Database database, Dictionary<string, object> command, string layer)
+        private static int AddAngularDimension(Transaction transaction, BlockTableRecord space, DimStyleCache styles, Dictionary<string, object> command, string layer)
         {
             var dimension = new Point3AngularDimension(Point(command, "center"), Point(command, "p1"), Point(command, "p2"),
-                Point(command, "position"), Text(command, "text"), DimensionStyle(transaction, database));
-            dimension.Layer = layer; ConfigureDimension(dimension, database, command);
+                Point(command, "position"), Text(command, "text"), styles.Id);
+            dimension.Layer = layer; styles.Configure(dimension, command);
             dimension.Dimaunit = 0; dimension.Dimadec = 2;
             ApplyProperties(dimension, command); MarkUncertain(dimension, command);
             AppendEntity(space, dimension); transaction.AddNewlyCreatedDBObject(dimension, true);
@@ -1243,16 +1248,16 @@ namespace AutoCAD.AI.Assistant.Services
             }
         }
 
-        private static int AddLinearDimension(Transaction transaction, BlockTableRecord space, Database database,
+        private static int AddLinearDimension(Transaction transaction, BlockTableRecord space, DimStyleCache styles,
             Dictionary<string, object> command, string layer)
         {
             var p1 = Point(command, "p1");
             var p2 = Point(command, "p2");
             var position = Point(command, "position");
             var rotation = Number(command, "rotation", 0) * Math.PI / 180.0;
-            var dimension = new RotatedDimension(rotation, p1, p2, position, Text(command, "text"), DimensionStyle(transaction, database));
+            var dimension = new RotatedDimension(rotation, p1, p2, position, Text(command, "text"), styles.Id);
             dimension.Layer = layer;
-            ConfigureDimension(dimension, database, command);
+            styles.Configure(dimension, command);
             ApplyProperties(dimension, command);
             MarkUncertain(dimension, command);
             AppendEntity(space, dimension);
@@ -1260,15 +1265,15 @@ namespace AutoCAD.AI.Assistant.Services
             return 1;
         }
 
-        private static int AddAlignedDimension(Transaction transaction, BlockTableRecord space, Database database,
+        private static int AddAlignedDimension(Transaction transaction, BlockTableRecord space, DimStyleCache styles,
             Dictionary<string, object> command, string layer)
         {
             var p1 = Point(command, "p1");
             var p2 = Point(command, "p2");
             var position = Point(command, "position");
-            var dimension = new AlignedDimension(p1, p2, position, Text(command, "text"), DimensionStyle(transaction, database));
+            var dimension = new AlignedDimension(p1, p2, position, Text(command, "text"), styles.Id);
             dimension.Layer = layer;
-            ConfigureDimension(dimension, database, command);
+            styles.Configure(dimension, command);
             ApplyProperties(dimension, command);
             MarkUncertain(dimension, command);
             AppendEntity(space, dimension);
@@ -1276,14 +1281,14 @@ namespace AutoCAD.AI.Assistant.Services
             return 1;
         }
 
-        private static int AddRadialDimension(Transaction transaction, BlockTableRecord space, Database database,
+        private static int AddRadialDimension(Transaction transaction, BlockTableRecord space, DimStyleCache styles,
             Dictionary<string, object> command, string layer)
         {
             var center = Point(command, "center");
             var point = Point(command, "point");
-            var dimension = new RadialDimension(center, point, Number(command, "leader", 10), Text(command, "text"), DimensionStyle(transaction, database));
+            var dimension = new RadialDimension(center, point, Number(command, "leader", 10), Text(command, "text"), styles.Id);
             dimension.Layer = layer;
-            ConfigureDimension(dimension, database, command);
+            styles.Configure(dimension, command);
             ApplyProperties(dimension, command);
             MarkUncertain(dimension, command);
             AppendEntity(space, dimension);
@@ -1291,15 +1296,15 @@ namespace AutoCAD.AI.Assistant.Services
             return 1;
         }
 
-        private static int AddDiameterDimension(Transaction transaction, BlockTableRecord space, Database database,
+        private static int AddDiameterDimension(Transaction transaction, BlockTableRecord space, DimStyleCache styles,
             Dictionary<string, object> command, string layer)
         {
             var center = Point(command, "center");
             var point = Point(command, "point");
             var opposite = center - (point - center);
-            var dimension = new DiametricDimension(opposite, point, Number(command, "leader", 10), Text(command, "text"), DimensionStyle(transaction, database));
+            var dimension = new DiametricDimension(opposite, point, Number(command, "leader", 10), Text(command, "text"), styles.Id);
             dimension.Layer = layer;
-            ConfigureDimension(dimension, database, command);
+            styles.Configure(dimension, command);
             ApplyProperties(dimension, command);
             MarkUncertain(dimension, command);
             AppendEntity(space, dimension);
@@ -1307,19 +1312,50 @@ namespace AutoCAD.AI.Assistant.Services
             return 1;
         }
 
-        private static void ConfigureDimension(Dimension dimension, Database database, Dictionary<string, object> command)
+        // Transaction-local snapshot. Only standard, frame and setvar can change
+        // dimension settings in this protocol, including when executed inside blocks.
+        private sealed class DimStyleCache : IDisposable
         {
-            var sizes = command.ContainsKey("_modelDimensionSizes") ? command["_modelDimensionSizes"] as Dictionary<string, double> : null;
-            using (var style = database.GetDimstyleData())
+            private readonly Database _database;
+            private readonly Transaction _transaction;
+            private DimStyleTableRecord _style;
+            private ObjectId _id;
+            internal DimStyleCache(Transaction transaction, Database database)
+            { _transaction = transaction; _database = database; }
+            internal ObjectId Id
             {
-                if (ApplyModelDimensionSizes(style, sizes)) database.SetDimstyleData(style);
-                dimension.SetDimstyleData(style);
+                get
+                {
+                    if (_id.IsNull) _id = DimensionStyle(_transaction, _database);
+                    return _id;
+                }
             }
-            if (command.ContainsKey("textPosition"))
+
+            internal void Configure(Dimension dimension, Dictionary<string, object> command)
             {
-                dimension.Dimtmove = 2;
-                dimension.TextPosition = Point(command, "textPosition");
+                if (_style == null)
+                {
+                    _style = _database.GetDimstyleData();
+                    object raw;
+                    if (command.TryGetValue("_modelDimensionSizes", out raw)
+                        && ApplyModelDimensionSizes(_style, raw as Dictionary<string,double>))
+                        _database.SetDimstyleData(_style);
+                }
+                dimension.SetDimstyleData(_style);
+                if (command.ContainsKey("textPosition"))
+                {
+                    dimension.Dimtmove = 2;
+                    dimension.TextPosition = Point(command, "textPosition");
+                }
             }
+
+            internal void Invalidate()
+            {
+                if (_style != null) _style.Dispose();
+                _style = null;
+                _id = ObjectId.Null;
+            }
+            public void Dispose() { Invalidate(); }
         }
 
         private static bool ApplyModelDimensionSizes(DimStyleTableRecord style, Dictionary<string, double> sizes)

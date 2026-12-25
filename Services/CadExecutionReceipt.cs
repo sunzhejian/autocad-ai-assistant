@@ -15,6 +15,12 @@ namespace AutoCAD.AI.Assistant.Services
         private readonly CadExecutionReceipt _previous;
         private readonly Dictionary<ObjectId, string> _objects = new Dictionary<ObjectId, string>();
         private readonly Dictionary<string, Dictionary<string, object>> _commands = new Dictionary<string, Dictionary<string, object>>();
+        // Scope ends with a dot, IDs may contain dots, so use a separate dictionary per scope.
+        private readonly Dictionary<string, Dictionary<string,string>> _idsByScope = new Dictionary<string, Dictionary<string,string>>();
+        private readonly Dictionary<string,List<ObjectId>> _targetObjects = new Dictionary<string,List<ObjectId>>();
+        private int _definitionsChecked;
+        private int _hatchBoundariesChecked;
+        private double _maxDefinitionError;
         private readonly List<ObjectId> _roundCandidates = new List<ObjectId>();
         private readonly List<string> _unmatchedRadialPaths = new List<string>();
         internal IList<string> UnmatchedRadialPaths { get { return _unmatchedRadialPaths; } }
@@ -34,6 +40,7 @@ namespace AutoCAD.AI.Assistant.Services
         public int ObjectCount { get { return _records.Count; } }
         public Extents3d? ModelBounds { get; private set; }
         internal CadDimensionText Layout { get; private set; }
+        internal bool HasModelDimensions { get; private set; }
         internal void ArrangeDimensionText(Transaction transaction, ObjectId modelSpace)
         {
             Layout = new CadDimensionText();
@@ -42,13 +49,30 @@ namespace AutoCAD.AI.Assistant.Services
         /// <summary>借鉴 OpenCADStudio：多给的字段要报告而不是丢弃，仅警告不阻断。</summary>
         public List<string> UnconsumedFields { get; set; }
         public CadExecutionReceipt(Database database) { _database = database; _previous = _active; _active = this; }
-        public void Begin(string path, Dictionary<string, object> command) { _current = path; _commands[path] = command; }
+        public void Begin(string path, Dictionary<string, object> command)
+        {
+            _current = path;
+            _commands[path] = command;
+            object raw;
+            if (!command.TryGetValue("id", out raw)) return;
+            var id = CadGeometryReferences.Id(raw);
+            if (id == null) return;
+            var scope = Scope(path);
+            Dictionary<string,string> targets;
+            if (!_idsByScope.TryGetValue(scope, out targets))
+                _idsByScope.Add(scope, targets = new Dictionary<string,string>(StringComparer.Ordinal));
+            targets[id] = targets.ContainsKey(id) ? null : path;
+            _targetObjects[path] = new List<ObjectId>();
+        }
         internal static void Record(Entity entity)
         {
             var receipt = _active;
             if (receipt != null && receipt._current != null && entity.Database == receipt._database)
             {
                 receipt._objects[entity.ObjectId] = receipt._current;
+                if (entity is Dimension && !receipt._current.Contains(".")) receipt.HasModelDimensions = true;
+                List<ObjectId> targets;
+                if (receipt._targetObjects.TryGetValue(receipt._current, out targets)) targets.Add(entity.ObjectId);
                 if (entity is Circle || entity is Arc ||
                     (entity is Polyline && receipt._commands[receipt._current].ContainsKey("bulges")))
                     receipt._roundCandidates.Add(entity.ObjectId);
@@ -57,6 +81,7 @@ namespace AutoCAD.AI.Assistant.Services
         public void Inspect(Transaction transaction)
         {
             var checkedPaths = new HashSet<string>();
+            var spaces = new Dictionary<ObjectId,string>();
             // Snapshot: RecomputeDimensionBlock may append internal objects.
             foreach (var pair in new List<KeyValuePair<ObjectId, string>>(_objects))
             {
@@ -65,11 +90,19 @@ namespace AutoCAD.AI.Assistant.Services
                 if (entity == null) continue;
                 try
                 {
-                    var owner = transaction.GetObject(entity.OwnerId, OpenMode.ForRead) as BlockTableRecord;
-                    if (owner == null || owner.IsAnonymous) continue;
+                    string ownerName;
+                    var ownerId = entity.OwnerId;
+                    if (!spaces.TryGetValue(ownerId, out ownerName))
+                    {
+                        var owner = transaction.GetObject(ownerId, OpenMode.ForRead) as BlockTableRecord;
+                        ownerName = owner == null || owner.IsAnonymous ? null : owner.Name;
+                        spaces.Add(ownerId, ownerName);
+                    }
+                    if (ownerName == null) continue;
+                    var isModel = String.Equals(ownerName, BlockTableRecord.ModelSpace, StringComparison.OrdinalIgnoreCase);
                     var record = new Dictionary<string, object> {
                         { "command", pair.Value }, { "handle", entity.Handle.ToString() }, { "type", entity.GetType().Name },
-                        { "layer", entity.Layer }, { "space", owner.Name }
+                        { "layer", entity.Layer }, { "space", ownerName }
                     };
                     var command = _commands[pair.Value];
                     if (command.ContainsKey("id")) record["geometry_id"] = CadGeometryReferences.Id(command["id"]);
@@ -88,7 +121,7 @@ namespace AutoCAD.AI.Assistant.Services
                     var dimension = entity as Dimension;
                     if (dimension != null)
                     {
-                        if (Layout == null || !String.Equals(owner.Name, BlockTableRecord.ModelSpace, StringComparison.OrdinalIgnoreCase))
+                        if (Layout == null || !isModel)
                             dimension.RecomputeDimensionBlock(true);
                         var actual = dimension.Measurement;
                         if (dimension is Point3AngularDimension)
@@ -168,7 +201,7 @@ namespace AutoCAD.AI.Assistant.Services
                         Hatches++; checkedPaths.Add(pair.Value);
                     }
                     _records.Add(record);
-                    if (String.Equals(owner.Name, BlockTableRecord.ModelSpace, StringComparison.OrdinalIgnoreCase))
+                    if (isModel)
                     {
                         try
                         {
@@ -202,6 +235,7 @@ namespace AutoCAD.AI.Assistant.Services
         public List<string> Readback(Transaction transaction)
         {
             var mismatches = new List<string>();
+            var modelSpace = SymbolUtilityServices.GetBlockModelSpaceId(_database);
             var statusByPath = new Dictionary<string, string>(StringComparer.Ordinal);
             var byPath = new Dictionary<string, List<Entity>>();
             foreach (var pair in _objects)
@@ -215,7 +249,7 @@ namespace AutoCAD.AI.Assistant.Services
             }
             // Handle 递增即创建顺序，保证 line 的多段与计划 segments 一一对应。
             foreach (var group in byPath.Values)
-                group.Sort((left, right) => left.Handle.Value.CompareTo(right.Handle.Value));
+                if (group.Count > 1) group.Sort((left, right) => left.Handle.Value.CompareTo(right.Handle.Value));
             foreach (var pair in _commands)
             {
                 var path = pair.Key;
@@ -226,12 +260,7 @@ namespace AutoCAD.AI.Assistant.Services
                 var topLevel = new List<Entity>();
                 if (recorded != null)
                     foreach (var entity in recorded)
-                    {
-                        var owner = transaction.GetObject(entity.OwnerId, OpenMode.ForRead) as BlockTableRecord;
-                        if (owner != null && !owner.IsAnonymous
-                            && String.Equals(owner.Name, BlockTableRecord.ModelSpace, StringComparison.OrdinalIgnoreCase))
-                            topLevel.Add(entity);
-                    }
+                        if (entity.OwnerId == modelSpace) topLevel.Add(entity);
                 var issues = new List<string>();
                 var expected = CadReadbackCheck.ExpectedGeometry(command);
                 // 块定义/匿名块内图元不属于读回范围（块内标注/填充已由原生校核覆盖），计入 skipped。
@@ -272,6 +301,17 @@ namespace AutoCAD.AI.Assistant.Services
                     {
                         var dimension = entity as Dimension;
                         if (dimension == null) { issues.Add("图元类型不符：期望 Dimension，实际 " + entity.GetType().Name); continue; }
+                        if (type != "dimangular")
+                        {
+                            var drift = DefinitionError(type, dimension, command);
+                            if (Double.IsNaN(drift) || Double.IsInfinity(drift) || drift > .001)
+                                issues.Add("标注定义点或尺寸线偏离计划，允许误差 0.001 mm。");
+                            else
+                            {
+                                _definitionsChecked++;
+                                _maxDefinitionError = Math.Max(_maxDefinitionError, drift);
+                            }
+                        }
                         if (Layout != null && !Layout.Matches(path, dimension)) issues.Add("提交后自动避让位置不一致。");
                         if (command.ContainsKey("textPosition"))
                         {
@@ -297,12 +337,9 @@ namespace AutoCAD.AI.Assistant.Services
                     {
                         var hatch = entity as Hatch;
                         if (hatch == null) { issues.Add("图元类型不符：期望 Hatch，实际 " + entity.GetType().Name); continue; }
-                        var expectedArea = HatchBoundaryValidator.ExpectedArea(command, true);
-                        var actualArea = hatch.Area;
-                        if (expectedArea <= 0 || Double.IsNaN(actualArea) || Double.IsInfinity(actualArea)
-                            || Math.Abs(actualArea - expectedArea) > Math.Max(.001, expectedArea * .00001)
-                            || hatch.NumberOfLoops != HatchBoundaryValidator.ExpectedLoops(command))
-                            issues.Add("填充面积或内孔不一致：期望面积=" + expectedArea + "，实际=" + actualArea);
+                        var error = CadNativeHatch.CheckGeometry(hatch,command);
+                        if (error != null) issues.Add(error);
+                        else _hatchBoundariesChecked++;
                     }
                 }
                 if (compared)
@@ -441,22 +478,63 @@ namespace AutoCAD.AI.Assistant.Services
             }
         }
 
+        private static Point3d PlanPoint(object value)
+        {
+            var p = CadPlanQuality.ReadPoint(value);
+            return new Point3d(p[0], p[1], 0);
+        }
+
+        // Same-length dimensions can be attached to completely different objects.
+        // AutoCAD slides a dimension line's control point along the line, so only
+        // compare its orthogonal offset. The two extension origins must match in XY.
+        private static double DefinitionError(string type, Dimension dimension, Dictionary<string, object> command)
+        {
+            if (type == "dimradius" || type == "dimdiameter")
+            {
+                var center = PlanPoint(command["center"]); var point = PlanPoint(command["point"]);
+                var radial = dimension as RadialDimension;
+                if (type == "dimradius" && radial != null)
+                    return Math.Max(center.DistanceTo(radial.Center), point.DistanceTo(radial.ChordPoint));
+                var diameter = dimension as DiametricDimension;
+                if (type != "dimdiameter" || diameter == null) return Double.PositiveInfinity;
+                var opposite = center - (point-center);
+                var first = diameter.ChordPoint; var second = diameter.FarChordPoint;
+                return Math.Min(Math.Max(point.DistanceTo(first), opposite.DistanceTo(second)),
+                    Math.Max(point.DistanceTo(second), opposite.DistanceTo(first)));
+            }
+            var p1 = PlanPoint(command["p1"]); var p2 = PlanPoint(command["p2"]);
+            var position = PlanPoint(command["position"]);
+            Point3d a, b, line;
+            double angle;
+            var aligned = dimension as AlignedDimension;
+            var rotated = dimension as RotatedDimension;
+            if (type == "dimaligned" && aligned != null)
+            {
+                a = aligned.XLine1Point; b = aligned.XLine2Point; line = aligned.DimLinePoint;
+                angle = Math.Atan2(p2.Y-p1.Y, p2.X-p1.X);
+            }
+            else if ((type == "dimlinear" || type == "dim") && rotated != null)
+            {
+                a = rotated.XLine1Point; b = rotated.XLine2Point; line = rotated.DimLinePoint;
+                angle = command.ContainsKey("rotation") ? CadPlanQuality.Number(command["rotation"])*Math.PI/180 : 0;
+                if (Math.Abs(Math.Sin(rotated.Rotation-angle)) > 1e-8) return Double.PositiveInfinity;
+            }
+            else return Double.PositiveInfinity;
+            var offset = Math.Abs((line.Y-position.Y)*Math.Cos(angle) - (line.X-position.X)*Math.Sin(angle));
+            return Math.Max(Math.Max(a.DistanceTo(p1), b.DistanceTo(p2)), offset);
+        }
+
         private void InspectReference(Transaction transaction, Dimension dimension, string path,
             Dictionary<string, object> command, Dictionary<string, object> record)
         {
             var reference = CadGeometryReferences.Id(command["reference"]);
-            string targetPath = null;
-            Dictionary<string, object> targetCommand = null;
-            foreach (var pair in _commands)
-            {
-                if (Scope(pair.Key) != Scope(path) || !pair.Value.ContainsKey("id")
-                    || CadGeometryReferences.Id(pair.Value["id"]) != reference) continue;
-                if (targetPath != null) throw new InvalidOperationException("原生引用的几何id重复：" + reference);
-                targetPath = pair.Key; targetCommand = pair.Value;
-            }
-            if (reference == null || targetPath == null)
+            string targetPath;
+            Dictionary<string,string> targets;
+            if (reference == null || !_idsByScope.TryGetValue(Scope(path), out targets)
+                || !targets.TryGetValue(reference, out targetPath))
                 throw new InvalidOperationException("原生结果找不到同一作用域的引用几何：" + reference);
-            var tolerance = CadGeometryReferences.NativeTolerance(targetCommand);
+            if (targetPath == null) throw new InvalidOperationException("原生引用的几何id重复：" + reference);
+            var tolerance = CadGeometryReferences.NativeTolerance(_commands[targetPath]);
             var rotated = dimension as RotatedDimension;
             var aligned = dimension as AlignedDimension;
             var radius = dimension as RadialDimension;
@@ -478,10 +556,10 @@ namespace AutoCAD.AI.Assistant.Services
             else throw new InvalidOperationException("原生标注类型不支持几何引用。");
             var curves = new List<Curve>();
             var handles = new List<string>();
-            foreach (var pair in _objects)
+            foreach (var target in _targetObjects[targetPath])
             {
-                if (pair.Value != targetPath || pair.Key.IsErased || !pair.Key.IsValid) continue;
-                var curve = transaction.GetObject(pair.Key, OpenMode.ForRead) as Curve;
+                if (target.IsErased || !target.IsValid) continue;
+                var curve = transaction.GetObject(target, OpenMode.ForRead) as Curve;
                 if (curve == null || curve.OwnerId != dimension.OwnerId) continue;
                 // Supported references are actual simple curves, never dimension blocks
                 // or generated hatch ornaments that happen to pass through the points.
@@ -594,6 +672,9 @@ namespace AutoCAD.AI.Assistant.Services
                     readback_scope = "post_commit_entity_reread_vs_plan",
                     readback_compared = _readbackCompared, readback_skipped = _readbackSkipped,
                     readback_mismatches = _readbackMismatches,
+                    dimension_definitions_checked = _definitionsChecked,
+                    hatch_boundaries_checked = _hatchBoundariesChecked,
+                    max_verified_definition_error_mm = _definitionsChecked == 0 ? (double?)null : _maxDefinitionError,
                     dimension_text_layout = Layout == null ? null : Layout.Summary(),
                     unmatched_radial_paths = _unmatchedRadialPaths,
                     unconsumed_fields = UnconsumedFields ?? new List<string>(),

@@ -63,6 +63,7 @@ internal static class RegressionTests
             TestCurvedHatch();
             TestPolarDimensions();
             TestTextLayout();
+            TestLineClearance();
             TestLinePairs();
             const string ellipse = "{\"type\":\"ellipse\",\"center\":[0,0],\"major\":900,\"ratio\":0.66666666667,\"startParam\":180,\"endParam\":250}";
             Check(CadPlanValidator.Validate(Plan(ellipse)) == null && CadPlanValidator.Validate(Plan(ellipse.Replace("250", "180"))) != null
@@ -987,7 +988,7 @@ internal static class RegressionTests
         var a = new DimensionTextLayout.Label { Bounds = new DimensionTextLayout.Box(0, 9, 20, 10), Movable = true };
         var b = new DimensionTextLayout.Label { Bounds = new DimensionTextLayout.Box(4, 9, 20, 10) };
         var labels = new List<DimensionTextLayout.Label> { a, b };
-        var lines = new List<DimensionTextLayout.Box>();
+        var lines = new List<DimensionTextLayout.Segment>();
         var fills = new List<DimensionTextLayout.Box> { new DimensionTextLayout.Box(0,-30,100,60) };
         var paper = new DimensionTextLayout.Box(0,0,120,100);
         var slot = DimensionTextLayout.Find(a,labels,lines,fills,paper);
@@ -1008,6 +1009,40 @@ internal static class RegressionTests
         try { PreparedCadPlan.Create("{\"sourceUnit\":\"m\",\"coordinateUnit\":\"source\",\"commands\":[{\"type\":\"point\",\"position\":[100001,0]}]}");
             Check(false, "converted coordinate outside allowed range"); }
         catch (InvalidOperationException ex) { Check(ex.Message.Contains("单位换算后"), "fast preparation checks converted coordinate bounds"); }
+    }
+
+    private static void TestLineClearance()
+    {
+        var box = new DimensionTextLayout.Box(0, 0, 10, 4);
+        var diagonal = new DimensionTextLayout.Segment(-30,-10,30,10,"12");
+        var reversed = new DimensionTextLayout.Segment(30,10,-30,-10,"13");
+        Check(diagonal.Crosses(box,0) && reversed.Crosses(box,0), "finite oblique stroke intersects label in both directions");
+        Check(!new DimensionTextLayout.Segment(-10,-1,2,15,"1").Crosses(box,0),
+            "overlapping diagonal bounding rectangles do not imply a crossing");
+        Check(!new DimensionTextLayout.Segment(9,3,30,10,"1").Crosses(box,0)
+            && !new DimensionTextLayout.Segment(1,1,1,1,"2").Crosses(box,0),
+            "neither a zero-length segment nor a remote line extension is an obstacle");
+        Check(new DimensionTextLayout.Segment(0,-8,0,8,"1").Crosses(box,0)
+            && new DimensionTextLayout.Segment(-8,0,8,0,"2").Crosses(box,0)
+            && new DimensionTextLayout.Segment(1,1,2,0,"3").Crosses(box,0),
+            "axis-aligned and fully contained strokes are detected");
+        var touch = new DimensionTextLayout.Segment(-8,2,8,2,"4");
+        Check(!touch.Crosses(box,0) && touch.Crosses(box,.1) && !touch.Crosses(box,-.1),
+            "tangency is distinct from the requested clearance");
+        var line = new List<DimensionTextLayout.Segment> { diagonal };
+        var label = new DimensionTextLayout.Label { Path="3", Movable=true, Linear=true, Bounds=box, AnchorY=-4 };
+        var labels = new List<DimensionTextLayout.Label> { label };
+        var pairs = new List<string[]>();
+        Check(DimensionTextLayout.Count(labels)==0 && DimensionTextLayout.CountCrossings(labels,line,pairs)==1
+            && pairs[0][0]=="3" && pairs[0][1]=="12", "isolated line crossing retains both command paths");
+        var slot = DimensionTextLayout.Find(label, labels, line, new List<DimensionTextLayout.Box>(), null);
+        Check(slot.HasValue && !diagonal.Crosses(slot.Value,0),"automatic placement clears a diagonal without requiring another label");
+        label.Movable = false;
+        Check(!DimensionTextLayout.Find(label,labels,line,new List<DimensionTextLayout.Box>(),null).HasValue
+            && DimensionTextLayout.CountCrossings(labels,line)==1, "protected text remains in place with legible diagnostics");
+        line.Clear();
+        line.Add(new DimensionTextLayout.Segment(-10,-10,10,10,null));
+        Check(DimensionTextLayout.CountCrossings(labels,line)==0,"dimension-block strokes are not reported as structural crossings");
     }
 
     private static void TestPolarDimensions()

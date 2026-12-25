@@ -178,6 +178,9 @@ public sealed class CadIntegrationTests
         VerifyOpenChannelHatch();
         VerifyGeometryReferences();
         VerifyCurvedReferencesAndText();
+        VerifyLineClearance();
+        VerifyDefinitionDrift();
+        VerifyBoundaryDrift();
         VerifyPlanBudget();
         VerifyDimensionAnchors();
         VerifyPlanPatch();
@@ -459,6 +462,119 @@ public sealed class CadIntegrationTests
         Check(Run(plan.Replace("\"autoDimensionText\":true","\"views\":[\"existing\"]"))!=null
             && File.ReadAllText(LastReceipt).Contains("\"dimension_text_layout\":null"),
             "views do not silently trigger layout in a populated drawing");
+    }
+
+    private static void VerifyLineClearance()
+    {
+        var json = new JavaScriptSerializer();
+        var plan = "{\"autoDimensionText\":true,\"sourceUnit\":\"mm\",\"coordinateUnit\":\"source\",\"commands\":["
+            + "{\"type\":\"standard\"},{\"type\":\"setvar\",\"name\":\"DIMSCALE\",\"value\":1},"
+            + "{\"type\":\"setvar\",\"name\":\"DIMTXT\",\"value\":4},"
+            + "{\"type\":\"setvar\",\"name\":\"DIMGAP\",\"value\":1},"
+            + "{\"type\":\"dimlinear\",\"p1\":[0,24],\"p2\":[80,24],\"position\":[40,40],\"value\":80},"
+            + "{\"type\":\"line\",\"points\":[[4,13],[72,70]]}]}";
+        Check(Run(plan)!=null, "a linear dimension with a diagonal crossing draws successfully");
+        var receipt = (Dictionary<string,object>)json.DeserializeObject(File.ReadAllText(LastReceipt));
+        var stats = (Dictionary<string,object>)receipt["dimension_text_layout"];
+        Check(Convert.ToInt32(stats["overlaps_before"])==0 && Convert.ToInt32(stats["line_crossed_labels_before"])==1
+            && Convert.ToInt32(stats["line_crossed_labels_after"])==0 && Convert.ToInt32(stats["moved"])==1
+            && Convert.ToInt32(receipt["dimension_definitions_checked"])==1 && Convert.ToDouble(receipt["max_verified_definition_error_mm"])<.001,
+            "lone label clears the diagonal and preserves both dimension origins and the dimension line");
+        var pinned = plan.Replace("\"position\":[40,40]", "\"position\":[40,40],\"textPosition\":[40,43]");
+        Check(Run(pinned)!=null && File.ReadAllText(LastReceipt).Contains("\"line_crossing_pairs_first_16\":[[\"5\",\"6\"]]"),
+            "locked label on a line is reported with both paths");
+        var alternate = plan.Replace("[4,13],[72,70]", "[0,0],[20,50]");
+        Check(Run(alternate)!=null && File.ReadAllText(LastReceipt).Contains("\"moved\":0"),
+            "unrelated geometry cannot displace the label");
+        var style = "{\"sourceUnit\":\"cm\",\"coordinateUnit\":\"source\",\"commands\":[{\"type\":\"standard\"},"
+            + "{\"type\":\"setvar\",\"name\":\"DIMSCALE\",\"value\":100},"
+            + "{\"type\":\"setvar\",\"name\":\"DIMTXT\",\"value\":20},"
+            + "{\"type\":\"dimlinear\",\"p1\":[0,0],\"p2\":[200,0],\"position\":[100,20],\"value\":200},"
+            + "{\"type\":\"dimlinear\",\"p1\":[0,0],\"p2\":[300,0],\"position\":[100,50],\"value\":300},"
+            + "{\"type\":\"setvar\",\"name\":\"DIMTXT\",\"value\":30},"
+            + "{\"type\":\"dimlinear\",\"p1\":[0,0],\"p2\":[400,0],\"position\":[100,90],\"value\":400}]}";
+        Check(Run(style)!=null, "mixed native dimension sizes pass all source-unit checks in one transaction");
+        receipt = (Dictionary<string,object>)json.DeserializeObject(File.ReadAllText(LastReceipt));
+        var heights = new List<double>();
+        foreach (Dictionary<string,object> row in (object[])receipt["objects"])
+            heights.Add(Convert.ToDouble(((Dictionary<string,object>)row["dimension_lengths_model_mm"])["DIMTXT"]));
+        Check(heights.Count==3 && Math.Abs(heights[0]-200)<.001 && Math.Abs(heights[1]-200)<.001 && Math.Abs(heights[2]-300)<.001,
+            "native style cache invalidates at setvar, without changing previous dimensions");
+    }
+
+    private static void VerifyDefinitionDrift()
+    {
+        var db = AcApplication.DocumentManager.MdiActiveDocument.Database;
+        var type = Assembly.LoadFrom(Environment.GetEnvironmentVariable("CADAI_PLUGIN_DLL"))
+            .GetType("AutoCAD.AI.Assistant.Services.CadExecutionReceipt", true);
+        var record = type.GetMethod("Record", BindingFlags.Static | BindingFlags.NonPublic);
+        var before = Count();
+        using (var receipt = (IDisposable)Activator.CreateInstance(type, new object[] { db }))
+        using (var tr = db.TransactionManager.StartTransaction())
+        {
+            var table = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            var space = (BlockTableRecord)tr.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+            var dim = new RotatedDimension(0, Point3d.Origin, new Point3d(40,0,0),new Point3d(0,-10,0),"",db.Dimstyle);
+            var wrongOrigin = new RotatedDimension(0,new Point3d(0,5,0),new Point3d(40,5,0),new Point3d(0,-10,0),"",db.Dimstyle);
+            var wrongLine = new RotatedDimension(0,Point3d.Origin,new Point3d(40,0,0),new Point3d(0,-20,0),"",db.Dimstyle);
+            var wrongRadius = new RadialDimension(new Point3d(0,5,0),new Point3d(40,5,0),10,"",db.Dimstyle);
+            int i = 0;
+            foreach (Dimension native in new Dimension[]{dim,wrongOrigin,wrongLine,wrongRadius})
+            {
+                var spec = native == wrongRadius
+                    ? "{\"type\":\"dimradius\",\"center\":[0,0],\"point\":[40,0],\"value\":40}"
+                    : "{\"type\":\"dimlinear\",\"p1\":[0,0],\"p2\":[40,0],\"position\":[20,-10],\"value\":40}";
+                var command = new JavaScriptSerializer().DeserializeObject(spec);
+                type.GetMethod("Begin").Invoke(receipt,new object[]{(++i).ToString(),command});
+                native.Layer = "0"; native.Dimlfac = 1;
+                space.AppendEntity(native); tr.AddNewlyCreatedDBObject(native,true);
+                native.RecomputeDimensionBlock(true);
+                record.Invoke(null,new object[]{native});
+            }
+            var errors = (List<string>)type.GetMethod("Readback").Invoke(receipt,new object[]{tr});
+            Check(errors.Count == 3 && errors.TrueForAll(e => e.Contains("标注定义点"))
+                && errors.Exists(e => e.Contains("第 2 条")) && errors.Exists(e => e.Contains("第 3 条"))
+                && errors.Exists(e => e.Contains("第 4 条")),
+                "readback rejects equal-length offsets and a shifted radius but accepts sliding along the same dimension line");
+        }
+        Check(Count()==before,"negative dimension probes leave the drawing unchanged");
+    }
+
+    private static void VerifyBoundaryDrift()
+    {
+        var db = AcApplication.DocumentManager.MdiActiveDocument.Database;
+        var type = Assembly.LoadFrom(Environment.GetEnvironmentVariable("CADAI_PLUGIN_DLL"))
+            .GetType("AutoCAD.AI.Assistant.Services.CadNativeHatch",true);
+        var verify = type.GetMethod("CheckGeometry",BindingFlags.Static|BindingFlags.NonPublic);
+        var before = Count();
+        using (var tr = db.TransactionManager.StartTransaction())
+        {
+            var table = (BlockTable)tr.GetObject(db.BlockTableId,OpenMode.ForRead);
+            var space = (BlockTableRecord)tr.GetObject(table[BlockTableRecord.ModelSpace],OpenMode.ForWrite);
+            var hatch = new Hatch();
+            hatch.SetHatchPattern(HatchPatternType.PreDefined,"ANSI31");
+            hatch.AppendLoop(HatchLoopTypes.External,new Point2dCollection {
+                new Point2d(0,0),new Point2d(80,0),new Point2d(80,40),new Point2d(0,40),new Point2d(0,0)
+            },new DoubleCollection(new double[] {0,1,0,0,0}));
+            hatch.AppendLoop(HatchLoopTypes.Default,new Point2dCollection {
+                new Point2d(10,10),new Point2d(20,10),new Point2d(20,20),new Point2d(10,20),new Point2d(10,10)
+            },new DoubleCollection(new double[] {0,0,0,0,0}));
+            hatch.HatchStyle=HatchStyle.Normal;
+            hatch.EvaluateHatch(true);
+            space.AppendEntity(hatch); tr.AddNewlyCreatedDBObject(hatch,true);
+            const string spec="{\"type\":\"hatch\",\"points\":[[0,0],[80,0],[80,40],[0,40]],\"bulges\":[0,1,0,0],"
+                + "\"holes\":[[[10,10],[20,10],[20,20],[10,20]]]}";
+            Func<string,bool> matches = plan=>verify.Invoke(null,new object[]{hatch,new JavaScriptSerializer().DeserializeObject(plan)})==null;
+            Check(Math.Abs(hatch.Area-(3100+200*Math.PI))<.001 && matches(spec),
+                "native net area agrees with stored semicircle and rectangular hole");
+            Check(matches(spec.Replace("[[0,0],[80,0],[80,40],[0,40]]","[[80,40],[80,0],[0,0],[0,40]]")
+                .Replace("[0,1,0,0]","[-1,0,0,0]")), "loop start and reversed winding preserve outgoing arc semantics");
+            Check(!matches(spec.Replace("[[10,10],[20,10],[20,20],[10,20]]","[[30,10],[40,10],[40,20],[30,20]]")),
+                "a translated hole fails even when loop count and net area agree");
+            Check(!matches(spec.Replace("[0,1,0,0]","[0,0,0,1]")),
+                "moving a semicircle to an equal length edge fails even with equal area");
+        }
+        Check(Count()==before,"boundary mismatch probes do not persist");
     }
 
     private static void VerifyGeometryReferences()
