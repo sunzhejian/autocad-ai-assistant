@@ -8,6 +8,18 @@ namespace AutoCAD.AI.Assistant.Services
         private readonly double[] _a, _b, _center;
         private readonly double _chord, _radius, _sign;
         internal readonly double SegmentArea;
+        internal double[] Center { get { return _center; } }
+
+        internal double DistanceTo(double[] point)
+        {
+            var length = Distance(point, _center);
+            if (length == 0) return _radius;
+            var x = _center[0] + (point[0] - _center[0]) * _radius / length;
+            var y = _center[1] + (point[1] - _center[1]) * _radius / length;
+            var cross = (_b[0]-_a[0]) * (y-_a[1]) - (_b[1]-_a[1]) * (x-_a[0]);
+            return cross * _sign <= 0 ? Math.Abs(length - _radius)
+                : Math.Min(Distance(point, _a), Distance(point, _b));
+        }
 
         internal HatchArc(double[] a, double[] b, double bulge)
         {

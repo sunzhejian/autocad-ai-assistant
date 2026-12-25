@@ -62,6 +62,7 @@ internal static class RegressionTests
             TestCircularHatch();
             TestCurvedHatch();
             TestPolarDimensions();
+            TestTextLayout();
             TestLinePairs();
             const string ellipse = "{\"type\":\"ellipse\",\"center\":[0,0],\"major\":900,\"ratio\":0.66666666667,\"startParam\":180,\"endParam\":250}";
             Check(CadPlanValidator.Validate(Plan(ellipse)) == null && CadPlanValidator.Validate(Plan(ellipse.Replace("250", "180"))) != null
@@ -600,14 +601,49 @@ internal static class RegressionTests
         Check(CadPlanValidator.Validate(Plan(circle + "," + chord.Replace("[-20,0]","[0,0]").Replace(":40",":20"))) != null,
             "circle center is not mistaken for its boundary");
         var curve = "{\"type\":\"polyline\",\"id\":\"c\",\"points\":[[-20,0],[20,0]],\"bulges\":[1,0]}";
-        Check(CadPlanValidator.Validate(Plan(curve + "," + chord)) != null,
-            "unimplemented arc references cannot pass by testing only the chord");
+        Check(CadPlanValidator.Validate(Plan(curve + "," + chord)) == null,
+            "real endpoints of a semicircular polyline can dimension its span");
+        const string mid = "{\"type\":\"dimaligned\",\"reference\":\"c\",\"p1\":[-20,0],\"p2\":[0,-20],\"position\":[0,-30]}";
+        Check(CadPlanValidator.Validate(Plan(curve + "," + mid)) == null
+            && CadPlanValidator.Validate(Plan(curve + "," + mid.Replace("[0,-20]","[0,0]"))) != null
+            && CadPlanValidator.Validate(Plan(curve + "," + mid.Replace("[0,-20]","[0,20]"))) != null,
+            "an arc midpoint is accepted but its chord midpoint and opposite arc are rejected");
+        Check(CadPlanValidator.Validate(Plan(curve.Replace("[1,0]", "[-1,0]") + "," + mid.Replace("[0,-20]","[0,20]"))) == null
+            && CadPlanValidator.Validate(Plan(curve.Replace("[1,0]", "[2,0]") + "," + mid)) != null,
+            "opposite bulge signs and unsupported major arcs cannot be confused");
         Check(CadPlanValidator.Validate(plan.Replace("[150,150]","[150,150,10]")) != null,
             "3D geometry is not certified by an XY-only reference check");
         Check(CadPlanValidator.Validate(Plan(hole + "," + dimension.Replace("\"opening\"", "42"))) != null,
             "non-string dimension references are rejected rather than coerced to IDs");
-        Check(CadPlanValidator.Validate(Plan(circle + ",{\"type\":\"dimradius\",\"reference\":\"c\",\"center\":[0,0],\"point\":[20,0],\"value\":20}")) != null,
-            "unimplemented radial reference is reported explicitly instead of being marked checked");
+        const string radial = "{\"type\":\"dimradius\",\"reference\":\"c\",\"center\":[0,0],\"point\":[0,-20],\"value\":20}";
+        const string polar = "{\"type\":\"dimradius\",\"reference\":\"c\",\"angle\":-10,\"value\":20}";
+        const string arc = "{\"type\":\"arc\",\"id\":\"c\",\"center\":[0,0],\"radius\":20,\"start\":320,\"end\":30}";
+        Check(CadPlanValidator.Validate(Plan(circle + "," + radial)) == null
+            && CadPlanValidator.Validate(Plan(circle + "," + radial.Replace("[0,0]","[0,-40]"))) != null,
+            "matching value and circumference point still require the real center");
+        Check(CadPlanValidator.Validate(Plan(curve + "," + radial)) == null
+            && CadPlanValidator.Validate(Plan(curve + "," + radial.Replace("[0,-20]","[0,20]"))) != null,
+            "radial reference must land on the finite polyline arc");
+        Check(CadPlanValidator.Validate(Plan(arc + "," + polar)) == null
+            && CadPlanValidator.Validate(Plan(arc + "," + polar.Replace("-10","130"))) != null
+            && CadPlanValidator.Validate(Plan(arc + "," + polar.Replace("-10","30"))) == null,
+            "arc reference wraps zero and includes the ends but not the rest of the circle");
+        var dia = polar.Replace("dimradius","dimdiameter").Replace(":20}",":40}");
+        Check(CadPlanValidator.Validate(Plan(circle + "," + dia)) == null &&
+            CadPlanValidator.Validate(Plan(arc + "," + dia)) != null &&
+            CadPlanValidator.Validate(Plan(circle + "," + dia.Replace(":40}",":41}"))) != null,
+            "diameter shorthand derives both ends only from a whole circle and keeps value independent");
+        var sourceDia = Plan(dia + "," + circle).Replace("{\"commands\":","{\"sourceUnit\":\"cm\",\"coordinateUnit\":\"source\",\"commands\":");
+        var resolved = PreparedCadPlan.Create(sourceDia);
+        var anchored = (Dictionary<string,object>)((object[])resolved.Claim()["commands"])[0];
+        Check(Math.Abs(CadPlanQuality.ReadPoint(anchored["point"])[0]-200*Math.Cos(Math.PI/18)) < 1e-7
+            && PreparedCadPlan.Create(resolved.Json).Json == resolved.Json,
+            "forward radial references resolve in source units before a single mm conversion");
+        Check(CadPlanValidator.Validate(Plan(dia)) != null && CadPlanValidator.Validate(Plan(circle + "," + circle + "," + dia)) != null
+            && CadPlanValidator.Validate(Plan(circle + ",{\"type\":\"block\",\"name\":\"B\",\"commands\":[" + dia + "]}")) != null,
+            "radial references cannot guess missing, ambiguous or cross-block targets");
+        Check(CadGeometryReferences.RepairCoverageError(Plan(circle + "," + dia),Plan(circle + "," + chord)) != null,
+            "a linear reference cannot substitute for a deleted diameter reference during repair");
         var line = "{\"type\":\"line\",\"id\":\"edge\",\"points\":[[0,0],[20,0]]}";
         var past = "{\"type\":\"dimlinear\",\"reference\":\"edge\",\"p1\":[30,0],\"p2\":[50,0],\"position\":[30,-10],\"value\":20}";
         Check(CadPlanValidator.Validate(Plan(line + "," + past)) != null,
@@ -944,6 +980,34 @@ internal static class RegressionTests
             && CadPlanValidator.Validate(Plan(line.Replace("true", "1"))) != null
             && CadPlanValidator.Validate(Plan(line.Replace("\"line\"", "\"polyline\""))) != null,
             "unpaired, degenerate, mistyped or non-line pairs cannot execute");
+    }
+
+    private static void TestTextLayout()
+    {
+        var a = new DimensionTextLayout.Label { Bounds = new DimensionTextLayout.Box(0, 9, 20, 10), Movable = true };
+        var b = new DimensionTextLayout.Label { Bounds = new DimensionTextLayout.Box(4, 9, 20, 10) };
+        var labels = new List<DimensionTextLayout.Label> { a, b };
+        var lines = new List<DimensionTextLayout.Box>();
+        var fills = new List<DimensionTextLayout.Box> { new DimensionTextLayout.Box(0,-30,100,60) };
+        var paper = new DimensionTextLayout.Box(0,0,120,100);
+        var slot = DimensionTextLayout.Find(a,labels,lines,fills,paper);
+        Check(DimensionTextLayout.Count(labels)==1 && slot.HasValue && !slot.Value.Overlaps(b.Bounds,0)
+            && !slot.Value.Overlaps(fills[0],0) && paper.Contains(slot.Value), "label slot avoids protected text, fill and frame");
+        Check(!DimensionTextLayout.Find(b,labels,lines,fills,null).HasValue, "manual text stays fixed");
+        Check(!DimensionTextLayout.Find(a,labels,lines,fills,b.Bounds).HasValue, "no fitting slot leaves the conflict visible");
+        a.Bounds = slot.Value;
+        Check(DimensionTextLayout.Count(labels)==0 && !DimensionTextLayout.Find(a,labels,lines,fills,paper).HasValue,
+            "clear labels do not drift");
+        a.Vertical = true; a.Bounds = new DimensionTextLayout.Box(0,9,10,20);
+        var upright = DimensionTextLayout.Find(a,labels,lines,new List<DimensionTextLayout.Box>(),paper);
+        Check(upright.HasValue && upright.Value.X < 0 && !upright.Value.Overlaps(b.Bounds,0), "vertical text uses a lateral lane");
+        var plan = Plan("{\"type\":\"line\",\"points\":[[0,0],[20,0]]}");
+        Check(PreparedCadPlan.Create(plan).Json == plan
+            && CadPlanValidator.Validate(plan.Replace("{\"commands\":","{\"autoDimensionText\":\"false\",\"commands\":")) != null,
+            "unchanged mm input keeps its exact JSON and layout flag requires a boolean");
+        try { PreparedCadPlan.Create("{\"sourceUnit\":\"m\",\"coordinateUnit\":\"source\",\"commands\":[{\"type\":\"point\",\"position\":[100001,0]}]}");
+            Check(false, "converted coordinate outside allowed range"); }
+        catch (InvalidOperationException ex) { Check(ex.Message.Contains("单位换算后"), "fast preparation checks converted coordinate bounds"); }
     }
 
     private static void TestPolarDimensions()

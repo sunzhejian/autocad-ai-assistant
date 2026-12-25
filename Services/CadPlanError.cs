@@ -83,6 +83,11 @@ namespace AutoCAD.AI.Assistant.Services
             { code = "missing_field"; field = "sourceUnit"; }
             else if (detail.StartsWith("value=", StringComparison.Ordinal) && detail.Contains("实际测得"))
             { code = "dimension_mismatch"; field = "value"; }
+            else if (detail.StartsWith("半径或直径的圆心", StringComparison.Ordinal)
+                || detail.StartsWith("直径 reference", StringComparison.Ordinal))
+            { code = "invalid_geometry"; field = "reference"; }
+            else if (head == "autoDimensionText")
+            { code = "invalid_type"; field = head; }
             else if ((head == "p1" || head == "p2") && (detail.Contains("不在 reference") || detail.Contains("不是XY平面点")))
             { code = "invalid_geometry"; field = head; }
             else if (detail.Contains("引线缺少 content"))

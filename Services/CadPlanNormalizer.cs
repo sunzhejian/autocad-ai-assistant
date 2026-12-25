@@ -17,14 +17,19 @@ namespace AutoCAD.AI.Assistant.Services
         {
             var serializer = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
             var root = (Dictionary<string, object>)serializer.DeserializeObject(json);
+            return NormalizeInPlace(root, out modelDimensionLengths) ? serializer.Serialize(root) : json;
+        }
+
+        internal static bool NormalizeInPlace(Dictionary<string, object> root, out bool modelDimensionLengths)
+        {
             modelDimensionLengths = root.ContainsKey("_dimensionLengthsInModelUnits") && root["_dimensionLengthsInModelUnits"] is bool && (bool)root["_dimensionLengthsInModelUnits"];
-            if (!root.ContainsKey("coordinateUnit") || Convert.ToString(root["coordinateUnit"]) != "source") return json;
+            if (!root.ContainsKey("coordinateUnit") || Convert.ToString(root["coordinateUnit"]) != "source") return false;
             modelDimensionLengths = true;
             var factor = CadPlanQuality.UnitFactor(Convert.ToString(root["sourceUnit"]));
             Transform((object[])root["commands"], factor);
             root["coordinateUnit"] = "mm";
             root["_dimensionLengthsInModelUnits"] = true;
-            return serializer.Serialize(root);
+            return true;
         }
 
         private static void Transform(object[] commands, double factor)

@@ -88,6 +88,8 @@
     <Compile Include="Services\CadNativeLinetype.cs" />
     <Compile Include="Services\CadViewRefresh.cs" />
     <Compile Include="Services\CadExecutionReceipt.cs" />
+    <Compile Include="Services\CadDimensionText.cs" />
+    <Compile Include="Services\DimensionTextLayout.cs" />
     <Compile Include="Services\CadRevisionGuard.cs" />
     <Compile Include="Services\PdfSourceService.cs" />
     <Compile Include="Services\CanalSectionImport.cs" />

@@ -177,6 +177,7 @@ public sealed class CadIntegrationTests
         VerifyRecorderLifecycle();
         VerifyOpenChannelHatch();
         VerifyGeometryReferences();
+        VerifyCurvedReferencesAndText();
         VerifyPlanBudget();
         VerifyDimensionAnchors();
         VerifyPlanPatch();
@@ -404,6 +405,60 @@ public sealed class CadIntegrationTests
         var rejected = Run(plan) == null;
         Check(rejected && Count() == before && LastReceipt == "" && db.Insunits == previousUnits && db.Dimscale == previousScale,
             "over-budget line expansion never enters CAD execution or changes entities, units, variables or receipt");
+    }
+
+    private static void VerifyCurvedReferencesAndText()
+    {
+        var serializer = new JavaScriptSerializer();
+        var header = "{\"sourceUnit\":\"cm\",\"coordinateUnit\":\"source\",\"commands\":[";
+        var curves = "{\"type\":\"circle\",\"id\":\"bore\",\"center\":[40,30],\"radius\":20},"
+            + "{\"type\":\"arc\",\"id\":\"arc\",\"center\":[100,0],\"radius\":30,\"start\":320,\"end\":30},"
+            + "{\"type\":\"polyline\",\"id\":\"cap\",\"points\":[[-20,0],[20,0]],\"bulges\":[1,0]},"
+            + "{\"type\":\"dimdiameter\",\"reference\":\"bore\",\"angle\":36,\"value\":40},"
+            + "{\"type\":\"dimradius\",\"reference\":\"arc\",\"angle\":10,\"value\":30},"
+            + "{\"type\":\"dimradius\",\"reference\":\"cap\",\"center\":[0,0],\"radius\":20,\"angle\":-90,\"value\":20},"
+            + "{\"type\":\"dimlinear\",\"reference\":\"cap\",\"p1\":[0,-20],\"p2\":[20,0],\"position\":[10,-40],\"value\":20}]}";
+        var before = Count();
+        Check(Run(header + curves) != null && Count()==before+7, "native circle, wrap-around arc and bulged path support actual references");
+        var receipt = (Dictionary<string,object>)serializer.DeserializeObject(File.ReadAllText(LastReceipt));
+        var centers = 0; var points = 0;
+        foreach (Dictionary<string,object> obj in (object[])receipt["objects"])
+        {
+            if (obj.ContainsKey("reference_center_mm")) centers++;
+            if (obj.ContainsKey("reference_endpoint_distances_mm"))
+                foreach (var value in (object[])obj["reference_endpoint_distances_mm"]) if (Convert.ToDouble(value) <= .001) points++;
+        }
+        Check(centers==3 && points==6, "arc and circle receipts verify three centers and six true boundary points");
+        Check(Run(header+curves.Replace("\"angle\":-90","\"angle\":90")) == null && Count()==before+7,
+            "same radius on the wrong half of an arc cannot enter the drawing");
+        var loose = header + "{\"type\":\"circle\",\"center\":[0,0],\"radius\":20},"
+            + "{\"type\":\"dimradius\",\"center\":[0,0],\"radius\":20,\"angle\":45,\"value\":20},"
+            + "{\"type\":\"dimradius\",\"center\":[0,0],\"radius\":30,\"angle\":45,\"value\":30}]}";
+        Check(Run(loose)!=null && File.ReadAllText(LastReceipt).Contains("\"unmatched_radial_paths\":[\"3\"]"),
+            "only the unsupported radius is flagged when explicit references are absent");
+        var plan = "{\"autoDimensionText\":true,\"commands\":[{\"type\":\"standard\"},"
+            + "{\"type\":\"setvar\",\"name\":\"DIMSCALE\",\"value\":1},"
+            + "{\"type\":\"dimlinear\",\"p1\":[0,0],\"p2\":[80,0],\"position\":[40,12],\"value\":80},"
+            + "{\"type\":\"dimlinear\",\"p1\":[20,0],\"p2\":[60,0],\"position\":[40,12],\"value\":40}]}";
+        Check(Run(plan)!=null, "explicit dimension layout works in a populated drawing");
+        receipt = (Dictionary<string,object>)serializer.DeserializeObject(File.ReadAllText(LastReceipt));
+        var layout = (Dictionary<string,object>)receipt["dimension_text_layout"];
+        Check(Convert.ToInt32(layout["overlaps_before"])==1 && Convert.ToInt32(layout["overlaps_after"])==0
+            && Convert.ToInt32(layout["moved"])==1 && (bool)receipt["readback_checks_passed"],
+            "native text boxes separate, preserving the two measured values through commit");
+        var locked = plan.Replace("\"position\":[40,12]", "\"position\":[40,12],\"textPosition\":[40,15]");
+        Check(Run(locked)!=null, "overlapping manual text is preserved");
+        receipt = (Dictionary<string,object>)serializer.DeserializeObject(File.ReadAllText(LastReceipt));
+        layout = (Dictionary<string,object>)receipt["dimension_text_layout"];
+        Check(Convert.ToInt32(layout["moved"])==0 && Convert.ToInt32(layout["overlaps_after"])==1
+            && ((object[])layout["remaining_command_pairs_first_16"]).Length==1,
+            "manual collision is reported by path without moving either label");
+        Check(Run(plan.Replace(":true",":false"))!=null
+            && File.ReadAllText(LastReceipt).Contains("\"dimension_text_layout\":null"),
+            "explicit opt-out bypasses layout");
+        Check(Run(plan.Replace("\"autoDimensionText\":true","\"views\":[\"existing\"]"))!=null
+            && File.ReadAllText(LastReceipt).Contains("\"dimension_text_layout\":null"),
+            "views do not silently trigger layout in a populated drawing");
     }
 
     private static void VerifyGeometryReferences()

@@ -45,6 +45,13 @@ namespace AutoCAD.AI.Assistant.Services
 
         private static Dictionary<string, object> ValidateCore(string json, List<string> errors)
         {
+            bool changed;
+            return ParseValidated(json, errors, out changed);
+        }
+
+        internal static Dictionary<string, object> ParseValidated(string json, List<string> errors, out bool anchorsChanged)
+        {
+            anchorsChanged = false;
             var serializer = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
             Dictionary<string, object> root;
             try
@@ -55,19 +62,19 @@ namespace AutoCAD.AI.Assistant.Services
             {
                 errors.Add("绘图指令不是合法 JSON：" + ex.Message); return null;
             }
-            ValidateRoot(root, errors);
+            ValidateRoot(root, errors, out anchorsChanged);
             return root;
         }
 
-        private static void ValidateRoot(Dictionary<string, object> root, List<string> errors)
+        private static void ValidateRoot(Dictionary<string, object> root, List<string> errors, out bool anchorsChanged)
         {
+            anchorsChanged = false;
             if (root == null) { errors.Add("绘图指令必须是 JSON 对象。"); return; }
             var commands = root.ContainsKey("commands") ? root["commands"] as object[] : null;
             if (commands == null) { errors.Add("缺少 commands 数组。"); return; }
             if (commands.Length == 0) { errors.Add("commands 为空。"); return; }
             var budgetError = CadPlanBudget.Check(commands);
             if (budgetError != null) { errors.Add(budgetError); return; }
-            bool anchorsChanged;
             var anchorError = CadDimensionAnchors.Resolve(root, out anchorsChanged);
             if (anchorError != null) { errors.Add(anchorError); return; }
             if (anchorsChanged)
@@ -80,6 +87,8 @@ namespace AutoCAD.AI.Assistant.Services
             if (root.ContainsKey("coordinateUnit") && Text(root, "coordinateUnit") != "mm" && Text(root, "coordinateUnit") != "source")
                 errors.Add("coordinateUnit 仅支持 mm/source。");
             if (Text(root, "coordinateUnit") == "source" && !root.ContainsKey("sourceUnit")) errors.Add("源单位坐标需声明 sourceUnit。");
+            if (root.ContainsKey("autoDimensionText") && !(root["autoDimensionText"] is bool))
+                errors.Add("autoDimensionText 必须为布尔值。");
 
             var remaining = 400;
             ValidateCommands(commands, new HashSet<string>(StringComparer.OrdinalIgnoreCase), errors, "", 0, ref remaining);

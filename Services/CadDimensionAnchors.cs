@@ -71,7 +71,7 @@ namespace AutoCAD.AI.Assistant.Services
                 string error;
                 if ((type == "dimradius" || type == "dimdiameter") && !command.ContainsKey("side")
                     && (command.ContainsKey("angle") || command.ContainsKey("radius")))
-                    error = ResolvePolar(command);
+                    error = ResolvePolar(command, targets, duplicates);
                 else if (type.StartsWith("dim", StringComparison.Ordinal) && command.ContainsKey("side"))
                     error = ResolveCommand(command, type, targets, duplicates);
                 else continue;
@@ -79,9 +79,22 @@ namespace AutoCAD.AI.Assistant.Services
             }
         }
 
-        private static string ResolvePolar(Dictionary<string, object> command)
+        private static string ResolvePolar(Dictionary<string, object> command,
+            Dictionary<string, Dictionary<string, object>> targets, HashSet<string> duplicates)
         {
             if (command.ContainsKey("point")) return "point 与 radius/angle 简写不能混用。";
+            if (command.ContainsKey("reference") && !command.ContainsKey("center") && !command.ContainsKey("radius"))
+            {
+                var id = CadGeometryReferences.Id(command["reference"]);
+                Dictionary<string, object> target;
+                if (id == null || duplicates.Contains(id) || !targets.TryGetValue(id, out target))
+                    return "reference 必须指向当前作用域内唯一的圆或圆弧。";
+                var kind = Text(target, "type").ToLowerInvariant();
+                if ((kind != "circle" && kind != "arc") || !target.ContainsKey("center") || !target.ContainsKey("radius"))
+                    return "reference + angle 简写仅支持有圆心和半径的 circle 或 arc。";
+                command["center"] = target["center"];
+                command["radius"] = target["radius"];
+            }
             object center, radius, angle;
             if (!command.TryGetValue("center", out center) || !CadPlanValidator.IsPoint(center))
                 return "center 坐标格式应为 [x,y]。";

@@ -15,6 +15,9 @@ namespace AutoCAD.AI.Assistant.Services
         private readonly CadExecutionReceipt _previous;
         private readonly Dictionary<ObjectId, string> _objects = new Dictionary<ObjectId, string>();
         private readonly Dictionary<string, Dictionary<string, object>> _commands = new Dictionary<string, Dictionary<string, object>>();
+        private readonly List<ObjectId> _roundCandidates = new List<ObjectId>();
+        private readonly List<string> _unmatchedRadialPaths = new List<string>();
+        internal IList<string> UnmatchedRadialPaths { get { return _unmatchedRadialPaths; } }
         private readonly List<object> _records = new List<object>();
         private string _current;
         private List<string> _readbackMismatches = new List<string>();
@@ -30,6 +33,12 @@ namespace AutoCAD.AI.Assistant.Services
         public int Hatches { get; private set; }
         public int ObjectCount { get { return _records.Count; } }
         public Extents3d? ModelBounds { get; private set; }
+        internal CadDimensionText Layout { get; private set; }
+        internal void ArrangeDimensionText(Transaction transaction, ObjectId modelSpace)
+        {
+            Layout = new CadDimensionText();
+            Layout.Arrange(transaction, _objects, _commands, modelSpace);
+        }
         /// <summary>借鉴 OpenCADStudio：多给的字段要报告而不是丢弃，仅警告不阻断。</summary>
         public List<string> UnconsumedFields { get; set; }
         public CadExecutionReceipt(Database database) { _database = database; _previous = _active; _active = this; }
@@ -38,7 +47,12 @@ namespace AutoCAD.AI.Assistant.Services
         {
             var receipt = _active;
             if (receipt != null && receipt._current != null && entity.Database == receipt._database)
+            {
                 receipt._objects[entity.ObjectId] = receipt._current;
+                if (entity is Circle || entity is Arc ||
+                    (entity is Polyline && receipt._commands[receipt._current].ContainsKey("bulges")))
+                    receipt._roundCandidates.Add(entity.ObjectId);
+            }
         }
         public void Inspect(Transaction transaction)
         {
@@ -74,7 +88,8 @@ namespace AutoCAD.AI.Assistant.Services
                     var dimension = entity as Dimension;
                     if (dimension != null)
                     {
-                        dimension.RecomputeDimensionBlock(true);
+                        if (Layout == null || !String.Equals(owner.Name, BlockTableRecord.ModelSpace, StringComparison.OrdinalIgnoreCase))
+                            dimension.RecomputeDimensionBlock(true);
                         var actual = dimension.Measurement;
                         if (dimension is Point3AngularDimension)
                         {
@@ -96,6 +111,8 @@ namespace AutoCAD.AI.Assistant.Services
                         }
                         if (command.ContainsKey("reference"))
                             InspectReference(transaction, dimension, pair.Value, command, record);
+                        else if (dimension is RadialDimension || dimension is DiametricDimension)
+                            CheckUnreferencedRound(transaction, dimension, pair.Value, record);
                         var sizes = command.ContainsKey("_modelDimensionSizes") ? command["_modelDimensionSizes"] as Dictionary<string, double> : null;
                         if (sizes != null)
                         {
@@ -185,6 +202,7 @@ namespace AutoCAD.AI.Assistant.Services
         public List<string> Readback(Transaction transaction)
         {
             var mismatches = new List<string>();
+            var statusByPath = new Dictionary<string, string>(StringComparer.Ordinal);
             var byPath = new Dictionary<string, List<Entity>>();
             foreach (var pair in _objects)
             {
@@ -254,6 +272,7 @@ namespace AutoCAD.AI.Assistant.Services
                     {
                         var dimension = entity as Dimension;
                         if (dimension == null) { issues.Add("图元类型不符：期望 Dimension，实际 " + entity.GetType().Name); continue; }
+                        if (Layout != null && !Layout.Matches(path, dimension)) issues.Add("提交后自动避让位置不一致。");
                         if (command.ContainsKey("textPosition"))
                         {
                             var target = CadPlanQuality.ReadPoint(command["textPosition"]);
@@ -296,12 +315,12 @@ namespace AutoCAD.AI.Assistant.Services
                 }
                 else _readbackSkipped++;
                 foreach (var issue in issues) mismatches.Add("第 " + path + " 条：" + issue);
-                var status = !compared ? "skipped" : issues.Count == 0 ? "passed" : "mismatch";
-                foreach (var item in _records)
-                {
-                    var record = item as Dictionary<string, object>;
-                    if (record != null && Convert.ToString(record["command"]) == path) record["readback"] = status;
-                }
+                statusByPath[path] = !compared ? "skipped" : issues.Count == 0 ? "passed" : "mismatch";
+            }
+            foreach (Dictionary<string, object> record in _records)
+            {
+                string status;
+                if (statusByPath.TryGetValue((string)record["command"], out status)) record["readback"] = status;
             }
             _readbackMismatches = mismatches;
             _readbackDone = true;
@@ -440,10 +459,23 @@ namespace AutoCAD.AI.Assistant.Services
             var tolerance = CadGeometryReferences.NativeTolerance(targetCommand);
             var rotated = dimension as RotatedDimension;
             var aligned = dimension as AlignedDimension;
-            if (rotated == null && aligned == null)
-                throw new InvalidOperationException("原生几何引用仅支持线性/对齐标注。");
-            var endpoints = rotated != null ? new[] { rotated.XLine1Point, rotated.XLine2Point }
-                : new[] { aligned.XLine1Point, aligned.XLine2Point };
+            var radius = dimension as RadialDimension;
+            var diameter = dimension as DiametricDimension;
+            Point3d? center = null;
+            Point3d[] endpoints;
+            if (rotated != null) endpoints = new[] { rotated.XLine1Point, rotated.XLine2Point };
+            else if (aligned != null) endpoints = new[] { aligned.XLine1Point, aligned.XLine2Point };
+            else if (radius != null)
+            {
+                center = radius.Center;
+                endpoints = new[] { radius.ChordPoint };
+            }
+            else if (diameter != null)
+            {
+                endpoints = new[] { diameter.ChordPoint, diameter.FarChordPoint };
+                center = endpoints[0] + (endpoints[1] - endpoints[0]) / 2;
+            }
+            else throw new InvalidOperationException("原生标注类型不支持几何引用。");
             var curves = new List<Curve>();
             var handles = new List<string>();
             foreach (var pair in _objects)
@@ -453,7 +485,13 @@ namespace AutoCAD.AI.Assistant.Services
                 if (curve == null || curve.OwnerId != dimension.OwnerId) continue;
                 // Supported references are actual simple curves, never dimension blocks
                 // or generated hatch ornaments that happen to pass through the points.
-                if (!(curve is Line) && !(curve is Polyline) && !(curve is Circle)) continue;
+                if (!(curve is Line) && !(curve is Polyline) && !(curve is Circle) && !(curve is Arc)) continue;
+                if (center.HasValue)
+                {
+                    if (diameter != null && !(curve is Circle)) continue;
+                    if (!MatchesArc(curve, center.Value, endpoints[0], tolerance)) continue;
+                    record["reference_center_mm"] = new[] { center.Value.X, center.Value.Y };
+                }
                 curves.Add(curve); handles.Add(curve.Handle.ToString());
             }
             if (curves.Count == 0) throw new InvalidOperationException("原生引用目标未生成同一空间中的可核对曲线：" + reference);
@@ -474,6 +512,48 @@ namespace AutoCAD.AI.Assistant.Services
             record["reference_tolerance_mm"] = tolerance;
             record["reference_checked_at_execution"] = true;
             record["persistent_association_created"] = false;
+        }
+
+        // An undeclared reference has advisory evidence only. Never invent a target,
+        // silently attach it, or change the geometry to fit a stated measurement.
+        private void CheckUnreferencedRound(Transaction tr, Dimension dimension, string path, Dictionary<string, object> record)
+        {
+            var radius = dimension as RadialDimension;
+            var diameter = dimension as DiametricDimension;
+            var point = radius != null ? radius.ChordPoint : diameter.ChordPoint;
+            var center = radius != null ? radius.Center : point + (diameter.FarChordPoint - point) / 2;
+            const double tolerance = .001;
+            foreach (var id in _roundCandidates)
+            {
+                if (!id.IsValid || id.IsErased) continue;
+                var curve = tr.GetObject(id, OpenMode.ForRead) as Curve;
+                if (curve == null || curve.OwnerId != dimension.OwnerId || (diameter != null && !(curve is Circle))) continue;
+                if (!MatchesArc(curve, center, point, tolerance)) continue;
+                if (point.DistanceTo(curve.GetClosestPointTo(point, false)) > tolerance) continue;
+                if (diameter != null && diameter.FarChordPoint.DistanceTo(curve.GetClosestPointTo(diameter.FarChordPoint, false)) > tolerance) continue;
+                record["round_outline_candidate"] = true;
+                return;
+            }
+            record["round_outline_candidate"] = false;
+            _unmatchedRadialPaths.Add(path);
+        }
+
+        private static bool MatchesArc(Curve curve, Point3d center, Point3d point, double tolerance)
+        {
+            var circle = curve as Circle;
+            if (circle != null) return center.DistanceTo(circle.Center) <= tolerance;
+            var arc = curve as Arc;
+            if (arc != null) return center.DistanceTo(arc.Center) <= tolerance;
+            var path = curve as Polyline;
+            if (path == null) return false;
+            var segments = path.Closed ? path.NumberOfVertices : path.NumberOfVertices - 1;
+            for (var i = 0; i < segments; i++)
+            {
+                if (path.GetSegmentType(i) != SegmentType.Arc) continue;
+                using (var part = path.GetArcSegmentAt(i))
+                    if (center.DistanceTo(part.Center) <= tolerance && part.IsOn(point, new Tolerance(1e-10, tolerance))) return true;
+            }
+            return false;
         }
         private static double DimensionLength(Dimension dimension, string name)
         {
@@ -514,6 +594,8 @@ namespace AutoCAD.AI.Assistant.Services
                     readback_scope = "post_commit_entity_reread_vs_plan",
                     readback_compared = _readbackCompared, readback_skipped = _readbackSkipped,
                     readback_mismatches = _readbackMismatches,
+                    dimension_text_layout = Layout == null ? null : Layout.Summary(),
+                    unmatched_radial_paths = _unmatchedRadialPaths,
                     unconsumed_fields = UnconsumedFields ?? new List<string>(),
                     dimensions = Dimensions, hatches = Hatches, objects = _records
                 }), new UTF8Encoding(false));

@@ -69,6 +69,7 @@ namespace AutoCAD.AI.Assistant.Services
             var previousUnits = database.Insunits;
             Extents3d? newBounds = null;
             var modelWasEmpty = false;
+            var layoutSummary = "";
             var previousVariables = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
             foreach (var variable in CadPlanValidator.DrawingVariables)
             {
@@ -99,7 +100,18 @@ namespace AutoCAD.AI.Assistant.Services
                         using (var finalStyle = database.GetDimstyleData())
                             if (ApplyModelDimensionSizes(finalStyle, prepared.FinalModelDimensionSizes)) database.SetDimstyleData(finalStyle);
                         database.Insunits = UnitsValue.Millimeters;
+                        var views = root.ContainsKey("views") ? root["views"] as object[] : null;
+                        if (root.ContainsKey("autoDimensionText") ? (bool)root["autoDimensionText"]
+                            : modelWasEmpty && views != null && views.Length > 0)
+                        {
+                            receipt.ArrangeDimensionText(transaction, space.ObjectId);
+                            if (receipt.Layout.Moved > 0 || receipt.Layout.Remaining > 0)
+                                layoutSummary = " 标注文字避让 " + receipt.Layout.Moved + " 处，仍有 " + receipt.Layout.Remaining + " 对文字包围框相交。";
+                        }
                         receipt.Inspect(transaction);
+                        if (receipt.UnmatchedRadialPaths.Count > 0)
+                            layoutSummary += " 有 " + receipt.UnmatchedRadialPaths.Count + " 个半径或直径未在本批同空间找到匹配圆弧，首处为第 "
+                                + receipt.UnmatchedRadialPaths[0] + " 条，请核对轮廓。";
                         created = receipt.ObjectCount;
                         newBounds = receipt.ModelBounds;
                         transaction.Commit();
@@ -190,7 +202,7 @@ namespace AutoCAD.AI.Assistant.Services
                 summary.Append(" 未消费字段 " + unconsumed.Count + " 个（不影响执行，详见回执 unconsumed_fields）：" + unconsumed[0]);
                 if (unconsumed.Count > 1) summary.Append("；" + unconsumed[1]);
             }
-            message = summary.ToString();
+            message = summary.ToString() + layoutSummary;
             message += LastReceiptPath == null ? " 校核已通过，回执保存失败。" : " 原生尺寸/填充校核与读回比对通过，回执已保存。";
             DiagnosticsLog.Write("CAD执行 " + timer.ElapsedMilliseconds + "ms 对象=" + created);
             return created > 0 || applied > 0 ? message : null;

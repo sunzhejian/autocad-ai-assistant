@@ -12,7 +12,7 @@ namespace AutoCAD.AI.Assistant.Services
     {
         private static readonly HashSet<string> RootFields = new HashSet<string>(StringComparer.Ordinal)
         {
-            "commands", "sourceUnit", "coordinateUnit", "views"
+            "commands", "sourceUnit", "coordinateUnit", "views", "autoDimensionText"
         };
 
         // 设置类指令不走图元公共属性，图层/颜色等由各自专属字段表达。
@@ -52,8 +52,8 @@ namespace AutoCAD.AI.Assistant.Services
             { "dimlinear", new[] { "p1", "p2", "position", "rotation", "text", "value", "confidence", "reference", "side", "textPosition" } },
             { "dim", new[] { "p1", "p2", "position", "rotation", "text", "value", "confidence", "reference", "side", "textPosition" } },
             { "dimaligned", new[] { "p1", "p2", "position", "text", "value", "confidence", "reference", "side", "textPosition" } },
-            { "dimradius", new[] { "center", "point", "radius", "angle", "textPosition", "leader", "text", "value", "confidence" } },
-            { "dimdiameter", new[] { "center", "point", "radius", "angle", "textPosition", "leader", "text", "value", "confidence" } },
+            { "dimradius", new[] { "center", "point", "radius", "angle", "textPosition", "leader", "text", "value", "confidence", "reference" } },
+            { "dimdiameter", new[] { "center", "point", "radius", "angle", "textPosition", "leader", "text", "value", "confidence", "reference" } },
             { "dimangular", new[] { "center", "p1", "p2", "position", "text", "value", "confidence" } }
         };
 

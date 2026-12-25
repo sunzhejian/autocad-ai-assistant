@@ -15,14 +15,20 @@ namespace AutoCAD.AI.Assistant.Services
         private PreparedCadPlan() { }
         public static PreparedCadPlan Create(string json)
         {
-            var error = CadPlanValidator.Validate(json);
-            if (error != null) throw new InvalidOperationException("计划校验失败：" + error);
-            json = CadDimensionAnchors.ResolveJson(json);
-            bool modelDimensionLengths;
-            json = CadPlanNormalizer.Normalize(json, out modelDimensionLengths);
-            error = CadPlanValidator.Validate(json);
-            if (error != null) throw new InvalidOperationException("单位换算后校验失败：" + error);
-            var root = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.DeserializeObject(json);
+            bool anchorsChanged, modelDimensionLengths;
+            var errors = new List<string>();
+            var root = CadPlanValidator.ParseValidated(json, errors, out anchorsChanged);
+            if (errors.Count > 0) throw new InvalidOperationException("计划校验失败：" + String.Join("\n", errors.ToArray()));
+            // Reuse the already resolved tree. Validate the exact serialized bytes to be
+            // replayed whenever source units or anchor shorthand changed the plan.
+            if (CadPlanNormalizer.NormalizeInPlace(root, out modelDimensionLengths) || anchorsChanged)
+            {
+                json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Serialize(root);
+                bool changedAgain;
+                root = CadPlanValidator.ParseValidated(json, errors, out changedAgain);
+                if (errors.Count > 0) throw new InvalidOperationException("单位换算后校验失败：" + String.Join("\n", errors.ToArray()));
+                if (changedAgain) throw new InvalidOperationException("标注端点展开后仍有未解析简写。");
+            }
             var sizes = CadDimensionSizing.Prepare((object[])root["commands"], modelDimensionLengths);
             return new PreparedCadPlan { Json = json, _root = root, FinalModelDimensionSizes = sizes };
         }
