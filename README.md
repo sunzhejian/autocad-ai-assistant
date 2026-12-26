@@ -9,21 +9,20 @@
 <p align="center">Draft cross sections, import PDFs and check dimensions in AutoCAD.</p>
 
 <p align="center">
-  <a href="https://github.com/sunzhejian/autocad-ai-assistant/releases/latest"><img src="docs/assets/icons/download.svg" width="15" height="15" align="absmiddle" alt="">下载</a>&thinsp;
-  <a href="#安装"><img src="docs/assets/icons/book.svg" width="15" height="15" align="absmiddle" alt="">安装</a>&thinsp;
-  <a href="#双孔箱涵示例"><img src="docs/assets/icons/draft.svg" width="15" height="15" align="absmiddle" alt="">示例</a>&thinsp;
-  <a href="#常用命令"><img src="docs/assets/icons/terminal.svg" width="15" height="15" align="absmiddle" alt="">命令</a>&thinsp;
-  <a href="CHANGELOG.md"><img src="docs/assets/icons/changes.svg" width="15" height="15" align="absmiddle" alt="">更新</a>&thinsp;
-  <a href="https://github.com/sunzhejian/autocad-ai-assistant/issues/new/choose"><img src="docs/assets/icons/chat.svg" width="15" height="15" align="absmiddle" alt="">反馈</a>
+  <a href="https://github.com/sunzhejian/autocad-ai-assistant/releases/latest"><img src="docs/assets/icons/download.svg" width="16" height="16" align="absmiddle" alt="">&thinsp;下载</a>&nbsp;
+  <a href="#安装"><img src="docs/assets/icons/book.svg" width="16" height="16" align="absmiddle" alt="">&thinsp;安装</a>&nbsp;
+  <a href="#双孔箱涵示例"><img src="docs/assets/icons/draft.svg" width="16" height="16" align="absmiddle" alt="">&thinsp;示例</a>&nbsp;
+  <a href="#常用命令"><img src="docs/assets/icons/terminal.svg" width="16" height="16" align="absmiddle" alt="">&thinsp;命令</a>&nbsp;
+  <a href="https://github.com/sunzhejian/autocad-ai-assistant/issues/new/choose"><img src="docs/assets/icons/chat.svg" width="16" height="16" align="absmiddle" alt="">&thinsp;反馈</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/sunzhejian/autocad-ai-assistant/releases/latest"><img src="https://img.shields.io/github/v/release/sunzhejian/autocad-ai-assistant?label=Release&amp;logo=github&amp;logoColor=white&amp;color=1467dd" alt="Latest release" height="20"></a>
-  <a href="docs/precision-1.6.15.md"><img src="docs/assets/badges/source.svg" alt="Source 1.6.15" height="20"></a>
-  <a href="https://github.com/sunzhejian/autocad-ai-assistant/actions/workflows/regression.yml"><img src="https://img.shields.io/github/actions/workflow/status/sunzhejian/autocad-ai-assistant/regression.yml?branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white" alt="GitHub Actions" height="20"></a>
-  <a href="docs/INSTALL.md"><img src="docs/assets/badges/autocad.svg" alt="AutoCAD 2024" height="20"></a>
-  <a href="docs/INSTALL.md"><img src="docs/assets/badges/windows.svg" alt="Windows x64" height="20"></a>
-  <a href="CONTRIBUTING.md"><img src="docs/assets/badges/dotnet.svg" alt="C# · .NET Framework 4.8" height="20"></a>
+  <a href="https://github.com/sunzhejian/autocad-ai-assistant/releases/latest"><img src="https://img.shields.io/github/v/release/sunzhejian/autocad-ai-assistant?label=Release&amp;logo=github&amp;logoColor=white&amp;color=1467dd" alt="Latest release" height="18"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badges/source.svg" alt="Source 1.6.15" height="18"></a>
+  <a href="https://github.com/sunzhejian/autocad-ai-assistant/actions/workflows/regression.yml"><img src="https://img.shields.io/github/actions/workflow/status/sunzhejian/autocad-ai-assistant/regression.yml?branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white" alt="GitHub Actions" height="18"></a>
+  <a href="docs/INSTALL.md"><img src="docs/assets/badges/autocad.svg" alt="AutoCAD 2024" height="18"></a>
+  <a href="docs/INSTALL.md"><img src="docs/assets/badges/windows.svg" alt="Windows x64" height="18"></a>
+  <a href="CONTRIBUTING.md"><img src="docs/assets/badges/dotnet.svg" alt="C# · .NET Framework 4.8" height="18"></a>
 </p>
 
 <p align="center">
@@ -102,6 +101,6 @@
 
 ## 文档与开发
 
-[安装与排错](docs/INSTALL.md) · [详细使用指南](docs/guide.md) · [绘图指令](docs/drawing-capabilities.md) · [构建与测试](CONTRIBUTING.md) · [开发路线](docs/ROADMAP.md) · [更新记录](CHANGELOG.md)
+[安装与排错](docs/INSTALL.md) · [详细使用指南](docs/guide.md) · [绘图指令](docs/drawing-capabilities.md) · [构建与测试](CONTRIBUTING.md) · [开发路线](docs/ROADMAP.md) · [更新记录](CHANGELOG.md) · [项目图标](docs/assets/mark.svg)
 
 欢迎[报告问题或提出需求](https://github.com/sunzhejian/autocad-ai-assistant/issues/new/choose)。请附上插件版本、复现步骤和可公开的最小示例。请勿上传密钥、`models.json` 或未经授权的图纸。

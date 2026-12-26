@@ -9,21 +9,21 @@
 <p align="center">绘制断面、导入 PDF、核对尺寸与填充。</p>
 
 <p align="center">
-  <a href="https://github.com/sunzhejian/autocad-ai-assistant/releases/latest"><img src="docs/assets/icons/download.svg" width="15" height="15" align="absmiddle" alt="">&nbsp;Download</a>&nbsp;&nbsp;
-  &nbsp;&nbsp;  <a href="#installation"><img src="docs/assets/icons/book.svg" width="15" height="15" align="absmiddle" alt="">&nbsp;Installation</a>&nbsp;&nbsp;
-  &nbsp;&nbsp;  <a href="#try-the-example"><img src="docs/assets/icons/draft.svg" width="15" height="15" align="absmiddle" alt="">&nbsp;Examples</a>&nbsp;&nbsp;
-  &nbsp;&nbsp;  <a href="#commands"><img src="docs/assets/icons/terminal.svg" width="15" height="15" align="absmiddle" alt="">&nbsp;Commands</a>&nbsp;&nbsp;
-  &nbsp;&nbsp;  <a href="CHANGELOG.md"><img src="docs/assets/icons/changes.svg" width="15" height="15" align="absmiddle" alt="">&nbsp;Changelog</a>&nbsp;&nbsp;
-  &nbsp;&nbsp;  <a href="https://github.com/sunzhejian/autocad-ai-assistant/issues/new/choose"><img src="docs/assets/icons/chat.svg" width="15" height="15" align="absmiddle" alt="">&nbsp;Issues</a>
+  <a href="https://github.com/sunzhejian/autocad-ai-assistant/releases/latest"><img src="docs/assets/icons/en/download.svg" alt="Download" height="22"></a>&nbsp;&nbsp;
+  <a href="#installation"><img src="docs/assets/icons/en/book.svg" alt="Install" height="22"></a>&nbsp;&nbsp;
+  <a href="#try-the-example"><img src="docs/assets/icons/en/draft.svg" alt="Example" height="22"></a>&nbsp;&nbsp;
+  <a href="#commands"><img src="docs/assets/icons/en/terminal.svg" alt="Commands" height="22"></a>&nbsp;&nbsp;
+  <a href="CHANGELOG.md"><img src="docs/assets/icons/en/changes.svg" alt="Updates" height="22"></a>&nbsp;&nbsp;
+  <a href="https://github.com/sunzhejian/autocad-ai-assistant/issues/new/choose"><img src="docs/assets/icons/en/chat.svg" alt="Issues" height="22"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/sunzhejian/autocad-ai-assistant/releases/latest"><img src="https://img.shields.io/github/v/release/sunzhejian/autocad-ai-assistant?label=Release&amp;logo=github&amp;logoColor=white&amp;color=1467dd" alt="Latest release" height="20"></a>
-  <a href="docs/precision-1.6.15.md"><img src="docs/assets/badges/source.svg" alt="Source 1.6.15" height="20"></a>
-  <a href="https://github.com/sunzhejian/autocad-ai-assistant/actions/workflows/regression.yml"><img src="https://img.shields.io/github/actions/workflow/status/sunzhejian/autocad-ai-assistant/regression.yml?branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white" alt="GitHub Actions" height="20"></a>
-  <a href="#installation"><img src="docs/assets/badges/autocad.svg" alt="AutoCAD 2024" height="20"></a>
-  <a href="#installation"><img src="docs/assets/badges/windows.svg" alt="Windows x64" height="20"></a>
-  <a href="#build-and-test"><img src="docs/assets/badges/dotnet.svg" alt="C# · .NET Framework 4.8" height="20"></a>
+  <a href="https://github.com/sunzhejian/autocad-ai-assistant/releases/latest"><img src="https://img.shields.io/github/v/release/sunzhejian/autocad-ai-assistant?label=Release&amp;logo=github&amp;logoColor=white&amp;color=1467dd" alt="Latest release" height="18"></a>
+  <a href="docs/precision-1.6.15.md"><img src="docs/assets/badges/source.svg" alt="Source 1.6.15" height="18"></a>
+  <a href="https://github.com/sunzhejian/autocad-ai-assistant/actions/workflows/regression.yml"><img src="https://img.shields.io/github/actions/workflow/status/sunzhejian/autocad-ai-assistant/regression.yml?branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white" alt="GitHub Actions" height="18"></a>
+  <a href="#installation"><img src="docs/assets/badges/autocad.svg" alt="AutoCAD 2024" height="18"></a>
+  <a href="#installation"><img src="docs/assets/badges/windows.svg" alt="Windows x64" height="18"></a>
+  <a href="#build-and-test"><img src="docs/assets/badges/dotnet.svg" alt="C# · .NET Framework 4.8" height="18"></a>
 </p>
 
 <p align="center">
@@ -113,5 +113,7 @@ MSBuild.exe AutoCAD.AI.Assistant.csproj /p:Configuration=Release /p:Platform=x64
 Restart AutoCAD to load the new build. The regression tests in the first command run without a CAD installation. Native integration tests use a separate CoreConsole profile.
 
 **Further reading in Chinese** · [Installation](docs/INSTALL.md) · [User guide](docs/guide.md) · [Drawing commands](docs/drawing-capabilities.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md)
+
+**Project assets** · [Icon](docs/assets/mark.svg) · [Light wordmark](docs/assets/wordmark.svg) · [Dark wordmark](docs/assets/wordmark-dark.svg)
 
 [Report a bug or request a feature](https://github.com/sunzhejian/autocad-ai-assistant/issues/new/choose) with the version, steps and a small example you can share. Keep API keys, `models.json` and confidential drawings out of public issues.

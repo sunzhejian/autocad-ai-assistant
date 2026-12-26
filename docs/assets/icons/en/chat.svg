@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="62" height="22" viewBox="0 0 62 22" role="img" aria-label="Issues">
+  <style>svg{color:#166bc7}@media(prefers-color-scheme:dark){svg{color:#62adff}}</style>
+  <g transform="translate(0 3) scale(.6667)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 15a3 3 0 0 1-3 3H9l-6 3V7a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3Z"/><path d="M7.5 9H16m-8.5 4h5"/>
+  </g>
+  <text x="20" y="16.5" font-family="Arial,Helvetica,sans-serif" font-size="15.5" fill="currentColor" text-decoration="underline">Issues</text>
+</svg>
