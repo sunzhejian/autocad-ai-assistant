@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="99" height="20" viewBox="0 0 99 20" role="img" aria-label="C# .NET 4.8">
+  <title>C# .NET 4.8</title>
+  <clipPath id="edge"><rect width="99" height="20" rx="3"/></clipPath>
+  <g clip-path="url(#edge)">
+    <path fill="#455162" d="M0 0h40v20H0z"/><path fill="#6c51c1" d="M40 0h59v20H40z"/>
+  </g>
+  <g transform="translate(5 3)"><path stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" fill="none" d="M4 4 1 7l3 3m6-6 3 3-3 3M8.1 1.6 5.9 12.4"/></g>
+  <g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">
+    <text x="29.5" y="14">C#</text><text x="69.5" y="14">.NET 4.8</text>
+  </g>
+</svg>

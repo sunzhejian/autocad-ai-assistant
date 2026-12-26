@@ -1,0 +1,25 @@
+{
+  "sourceUnit": "cm",
+  "coordinateUnit": "source",
+  "views": ["Twin box culvert"],
+  "commands": [
+    {"type":"standard"},
+    {"type":"setvar","name":"DIMSCALE","value":50},
+    {"type":"setvar","name":"DIMTXT","value":14},
+    {"type":"setvar","name":"DIMASZ","value":10},
+    {"type":"setvar","name":"DIMEXO","value":4},
+    {"type":"setvar","name":"DIMEXE","value":7},
+    {"type":"setvar","name":"DIMGAP","value":4},
+    {"type":"setvar","name":"DIMDEC","value":0},
+    {"type":"hatch","layer":"Section","pattern":"ANSI31","spacing":10,"lineweight":0.18,
+      "points":[[0,0],[600,0],[600,300],[0,300]],
+      "holes":[[[40,40],[280,40],[280,260],[40,260]],[[320,40],[560,40],[560,260],[320,260]]]},
+    {"type":"rect","id":"outer","layer":"Outline","p1":[0,0],"p2":[600,300],"lineweight":0.5},
+    {"type":"rect","id":"left","layer":"Outline","p1":[40,40],"p2":[280,260],"lineweight":0.5},
+    {"type":"rect","id":"right","layer":"Outline","p1":[320,40],"p2":[560,260],"lineweight":0.5},
+    {"type":"dimlinear","layer":"Dimensions","reference":"outer","side":"top","position":[300,344],"value":600,"confidence":"read"},
+    {"type":"dimlinear","layer":"Dimensions","reference":"outer","side":"right","position":[648,150],"value":300,"confidence":"read"},
+    {"type":"dimlinear","layer":"Dimensions","reference":"left","side":"bottom","position":[160,100],"value":240,"confidence":"read"},
+    {"type":"dimlinear","layer":"Dimensions","reference":"right","side":"right","position":[480,150],"value":220,"confidence":"read"}
+  ]
+}

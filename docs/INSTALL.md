@@ -1,14 +1,16 @@
 # 安装 AutoCAD AI 助手
 
-适用：Windows x64、AutoCAD 2024。其他 CAD 版本尚未验证。
+适用于 Windows x64、AutoCAD 2024 和 .NET Framework 4.8。其他 CAD 版本尚未验证。
 
-1. 从本项目 GitHub Releases 下载 `AutoCAD-AI-Assistant-v版本号-win64.zip` 和对应 `.sha256` 文件。
+1. 从 [GitHub Releases](https://github.com/sunzhejian/autocad-ai-assistant/releases/latest) 下载 `AutoCAD-AI-Assistant-v版本号-win64.zip` 和对应 `.sha256` 文件。
 2. 在 PowerShell 中用 `Get-FileHash -Algorithm SHA256 '下载的文件.zip'` 核对校验值。
 3. 解压整个安装包，再双击 `Install.cmd`。安装到当前用户目录，不包含 AutoCAD 软件或 Autodesk SDK。
 4. 保存正在编辑的图纸，重启 AutoCAD 2024。启动会显示完整工具区及“AI 制图”选项卡。
 5. 点击“AI 助手 / 图纸复刻”或输入 `AI`。配置模型地址、模型 ID 和密钥后才可发送 AI 请求。
 
-渠道测点 CSV 导入使用本机 Python 3 标准库。PDF 处理还需安装 PyMuPDF，可运行 `python -m pip install PyMuPDF==1.27.2`。如有多个 Python，可设置 `CADAI_PYTHON` 为所选 `python.exe` 的完整路径。
+想先确认插件已加载，可用 `AIPLAN` 运行[双孔箱涵示例](https://github.com/sunzhejian/autocad-ai-assistant/blob/main/examples/twin-box-culvert.json)，无需 Python 或模型密钥。请先下载 JSON 文件，再在命令行粘贴它的完整路径。
+
+渠道测点 CSV 导入从 v1.6.12 起提供，使用本机 Python 3 标准库。若安装包没有所需功能，可[从当前源码构建](https://github.com/sunzhejian/autocad-ai-assistant/blob/main/CONTRIBUTING.md)。PDF 处理还需安装 PyMuPDF，可运行 `python -m pip install PyMuPDF==1.27.2`。如有多个 Python，可设置 `CADAI_PYTHON` 为所选 `python.exe` 的完整路径。
 
 安装器首先检查包内文件哈希，再复制插件；最后原子发布加载清单。已被 CAD 加载的旧 DLL 保留，下次启动使用新版本。仅为 AutoCAD 2024 当前用户配置登记插件目录的受信任路径，不修改其他 CAD 版本。
 
@@ -17,6 +19,7 @@
 | 命令 | 用途 |
 | --- | --- |
 | `AI` | 打开助手，选择图片或 PDF |
+| `AIPLAN` | 粘贴本地 JSON 绘图计划的完整路径，按回车执行 |
 | `AICANALSECTION` | 选择渠道测点 CSV，按米输入水位或回车只画断面 |
 | `AIUI` | 恢复完整界面并启用下次启动整理 |
 | `AIUIOFF` | 关闭下次启动整理，保留当前界面 |

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="292" viewBox="0 0 920 292" role="img" aria-labelledby="title desc">
+  <title id="title">AIPLAN · Twin box culvert</title>
+  <desc id="desc">Section schematic in centimeters. A 600 by 300 box has two 240 by 220 openings. Three polylines, one hatch, four dimensions.</desc>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#0c1b35"/><stop offset="1" stop-color="#10385e"/>
+    </linearGradient>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M0 20V0h20" fill="none" stroke="#a8d2ff" stroke-opacity=".13" stroke-width=".8"/>
+    </pattern>
+    <pattern id="section" width="9.9" height="9.9" patternUnits="userSpaceOnUse">
+      <rect width="9.9" height="9.9" fill="#205183"/>
+      <path d="M0 9.9 9.9 0" stroke="#83bdff" stroke-width="1.15"/>
+    </pattern>
+    <marker id="head" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0 8.5 3.5 0 7Z" fill="#65f1d2"/>
+    </marker>
+  </defs>
+  <rect width="920" height="292" rx="14" fill="url(#paper)"/>
+  <rect width="920" height="292" rx="14" fill="url(#grid)"/>
+  <path d="M314 32v228M39 101h232" stroke="#80a7d0" stroke-opacity=".38"/>
+  <path d="M38 37h14m-7-7v14m824-7h14m-7-7v14M38 255h14m-7-7v14m824-7h14m-7-7v14" fill="none" stroke="#6f9bc5" stroke-width="1.5"/>
+  <g font-family="Consolas,Menlo,monospace">
+    <path d="m68 58 9 8-9 8m13 1h12" fill="none" stroke="#65f1d2" stroke-linejoin="round" stroke-linecap="round" stroke-width="3.5"/>
+    <text x="108" y="77" fill="#fff" font-size="31" letter-spacing="1.5" font-weight="700">AIPLAN</text>
+    <g fill="none" stroke-width="1.8" stroke-linejoin="round">
+      <g stroke="#82baff">
+        <rect x="68" y="126" width="24" height="16"/>
+        <path fill="#82baff" d="M66 124h4v4h-4zm22 0h4v4h-4zm-22 16h4v4h-4zm22 0h4v4h-4z"/>
+      </g>
+      <rect x="68" y="168" width="24" height="16" stroke="#82baff" fill="url(#section)"/>
+      <path d="M68 210v16m24-16v16m-24-8h24m-19-4-5 4 5 4m14-8 5 4-5 4" stroke="#65f1d2"/>
+    </g>
+    <g font-size="18" fill="#e2efff" letter-spacing=".5">
+      <text x="111" y="140">POLYLINE</text>
+      <text x="111" y="182">HATCH</text>
+      <text x="111" y="224">DIMENSION</text>
+    </g>
+    <g font-size="19" fill="#65f1d2" font-weight="700" text-anchor="end">
+      <text x="262" y="140">3</text><text x="262" y="182">1</text><text x="262" y="224">4</text>
+    </g>
+  </g>
+  <!-- 0.7 px per cm. The three outline rectangles use the dimensions in examples/twin-box-culvert.json. -->
+  <path d="M377 56h420v210H377ZM405 84h168v154H405ZM601 84h168v154H601Z" fill-rule="evenodd" fill="url(#section)" stroke="#f2f8ff" stroke-width="2.6" stroke-linejoin="round"/>
+  <g stroke="#65f1d2" fill="none">
+    <path d="M377 52V25m420 27V25m4 31h42m-42 210h42" stroke-width="1.1"/>
+    <g marker-start="url(#head)" marker-end="url(#head)" stroke-width="1.5">
+      <path d="M379 32H795"/><path d="M834 58V264"/>
+      <path d="M407 196H571"/><path d="M713 86V236"/>
+    </g>
+  </g>
+  <g fill="#85ffe0" font-family="Arial,Helvetica,sans-serif" font-size="18" text-anchor="middle" font-weight="700">
+    <text x="587" y="25">600</text>
+    <text transform="translate(826 161) rotate(-90)">300</text>
+    <text x="489" y="188">240</text>
+    <text transform="translate(705 161) rotate(-90)">220</text>
+    <text x="877" y="273" fill="#bbd3ef" font-size="14" font-weight="400" text-anchor="end">cm</text>
+  </g>
+</svg>

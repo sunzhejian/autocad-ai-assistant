@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="304" viewBox="344 -6 520 304" role="img" aria-labelledby="title desc">
+  <title id="title">AIPLAN · Twin box culvert</title>
+  <desc id="desc">Section schematic in centimeters. A 600 by 300 box has two 240 by 220 openings. Three polylines, one hatch, four dimensions.</desc>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#0c1b35"/><stop offset="1" stop-color="#10385e"/>
+    </linearGradient>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M0 20V0h20" fill="none" stroke="#a8d2ff" stroke-opacity=".13" stroke-width=".8"/>
+    </pattern>
+    <pattern id="section" width="9.9" height="9.9" patternUnits="userSpaceOnUse">
+      <rect width="9.9" height="9.9" fill="#205183"/>
+      <path d="M0 9.9 9.9 0" stroke="#83bdff" stroke-width="1.15"/>
+    </pattern>
+    <marker id="head" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0 8.5 3.5 0 7Z" fill="#65f1d2"/>
+    </marker>
+  </defs>
+  <rect x="344" y="-6" width="520" height="304" rx="14" fill="url(#paper)"/>
+  <rect x="344" y="-6" width="520" height="304" rx="14" fill="url(#grid)"/>
+  <path d="M314 32v228M39 101h232" stroke="#80a7d0" stroke-opacity=".38"/>
+  <!-- 0.7 px per cm. The three outline rectangles use the dimensions in examples/twin-box-culvert.json. -->
+  <path d="M377 56h420v210H377ZM405 84h168v154H405ZM601 84h168v154H601Z" fill-rule="evenodd" fill="url(#section)" stroke="#f2f8ff" stroke-width="2.6" stroke-linejoin="round"/>
+  <g stroke="#65f1d2" fill="none">
+    <path d="M377 52V25m420 27V25m4 31h42m-42 210h42" stroke-width="1.1"/>
+    <g marker-start="url(#head)" marker-end="url(#head)" stroke-width="1.5">
+      <path d="M379 32H795"/><path d="M834 58V264"/>
+      <path d="M407 196H571"/><path d="M713 86V236"/>
+    </g>
+  </g>
+  <g fill="#85ffe0" font-family="Arial,Helvetica,sans-serif" font-size="21" text-anchor="middle" font-weight="700">
+    <text x="587" y="25">600</text>
+    <text transform="translate(826 161) rotate(-90)">300</text>
+    <text x="489" y="188">240</text>
+    <text transform="translate(705 161) rotate(-90)">220</text>
+    <text x="834" y="288" fill="#bbd3ef" font-size="16" font-weight="400" text-anchor="end">cm</text>
+  </g>
+</svg>
