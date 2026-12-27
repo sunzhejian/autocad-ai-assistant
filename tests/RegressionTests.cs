@@ -84,6 +84,13 @@ internal static class RegressionTests
                 var error = CadPlanValidator.Validate(plan) ?? CadPlanValidator.Validate(CadPlanNormalizer.Normalize(plan));
                 Check(error == null, "saved drawing plan " + Path.GetFileNameWithoutExtension(fixture) + (error == null ? "" : ": " + error));
             }
+            foreach (var sample in new[] { "twin-box-culvert.json", "canal-section.json" })
+            {
+                var input = File.ReadAllText(Path.Combine("examples", sample), Encoding.UTF8);
+                var model = PreparedCadPlan.Create(input).Claim();
+                Check(Convert.ToString(model["coordinateUnit"]) == "mm" && CadPlanUnconsumed.Collect(model).Count == 0,
+                    "README plan prepares in millimeters without ignored fields: " + sample);
+            }
             TestImages();
             TestCache(folder);
             TestPdfSnapshot(folder);

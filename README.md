@@ -34,7 +34,7 @@
 
 ## 双孔箱涵示例
 
-不用模型密钥就能试画。箱涵外框为 600 × 300&nbsp;cm，每孔净空为 240 × 220&nbsp;cm。
+无需模型密钥。箱涵外宽 600&nbsp;cm、高 300&nbsp;cm，每孔净宽 240&nbsp;cm、净高 220&nbsp;cm。
 
 <a href="examples/twin-box-culvert.json">
   <picture>
@@ -43,11 +43,11 @@
   </picture>
 </a>
 
-1. [安装插件](#安装)后，打开[示例计划](examples/twin-box-culvert.json)，点击 **Download raw file** 保存 JSON。
+1. [安装插件](#安装)后，打开[箱涵绘图计划](examples/twin-box-culvert.json)，点击 **Download raw file** 保存 JSON。也可点 **Raw** 后按 `Ctrl+S`。
 2. 在 AutoCAD 中新建空白毫米图，输入 `AIPLAN`，粘贴 JSON 文件的完整路径并回车。
 3. 用 `DIST` 量取外框的宽度。模型空间实长为 **6,000 mm**，尺寸标注按源单位显示 **600**。选中剖面线，可核对两个孔是否都留空。
 
-> 示例使用演示尺寸。配图按示例几何绘制，便于对照。已在公开安装包 v1.6.4 和当前源码 v1.6.15 中分别验证。
+> 配图按演示尺寸绘制。公开安装包 v1.6.4 和源码版 v1.6.15 都生成了 3 条闭合多段线、1 个带双孔的填充和 4 个尺寸标注。
 
 <details>
 <summary>想用 AI 画同一张图？展开查看示例提示词</summary>
@@ -58,11 +58,25 @@
 
 </details>
 
+<details>
+<summary>再试一例，用 7 个测点画出两段水线</summary>
+
+中间的高点高于水位，水线应该在这里断开。下图用演示数据标出了水位、交点横距和两段水线的长度。
+
+![水位 2.5 米，第一段从横距 1 米到 9 米，第二段从 11 米到 15 米。](docs/assets/canal-section.svg)
+
+- **直接试画**　下载[渠道绘图计划](examples/canal-section.json)，在空白毫米图中输入 `AIPLAN`，粘贴 JSON 完整路径。v1.6.4 也能使用。
+- **从测点生成**　下载[测点 CSV](examples/canal-section.csv)，在另一张空白毫米图中输入 `AICANALSECTION`，选取 CSV，水面高程输入 `2.5`。需要 v1.6.12 或更新版本和 Python 3。
+
+用 `DIST` 分别量取两段水线，模型长度应为 **8,000 mm** 和 **4,000 mm**。图中的蓝色区域仅用于讲解，插件绘制一条地形多段线和两条水面线。[测点格式与插值方法](docs/canal-section-plan.md)
+
+</details>
+
 ## 安装
 
 适用于 **Windows x64 · AutoCAD 2024 · .NET Framework 4.8**。插件界面为中文。
 
-1. 到 [GitHub Releases](https://github.com/sunzhejian/autocad-ai-assistant/releases/latest) 下载 `win64.zip` 和对应的 `.sha256` 校验文件。
+1. 到 [GitHub Releases](https://github.com/sunzhejian/autocad-ai-assistant/releases/latest) 下载文件名以 `-win64.zip` 结尾的安装包和对应的 `.sha256` 校验文件。
 2. [核对校验值](docs/INSTALL.md)后完整解压，双击 `Install.cmd`。
 3. 保存图纸，重启 AutoCAD。打开 **AI 制图** 选项卡，或在命令行输入 `AI`。
 
@@ -70,15 +84,13 @@
 
 ## 按手头的资料选择画法
 
-| 手头的资料 | 在 CAD 里怎么做 | 需要的配置 |
-| --- | --- | --- |
-| 文字或草图 | 输入 `AI`，描述形状和尺寸，或粘贴截图并框选视图 | 兼容 OpenAI Chat Completions 的服务。图片需视觉模型 |
-| 矢量 PDF | 选择“图/PDF”，切到目标页，清空输入框后选原生导入 | 本机 Python 和 [PyMuPDF](requirements-pdf.txt)，无需模型 |
-| 扫描件或 PDF 局部 | 选页或框选后，让模型重建轮廓。补充原图单位、比例和图例 | PDF 依赖和视觉模型 |
-| 本地 JSON 计划 | 输入 `AIPLAN`，粘贴文件路径 | 无需模型或 Python |
-| 渠道测点 CSV | 输入 `AICANALSECTION`，按米输入水位，直接回车可只画断面 | v1.6.12 起支持，使用本机 Python 3 标准库 |
+**文字、截图或扫描件**　输入 `AI`，配置兼容 OpenAI Chat Completions 的服务。描述形状和尺寸，或粘贴图片并框选一个视图。图片重建需要视觉模型，记得补充原图的单位、比例和图例。
 
-处理 PDF 前执行 `python -m pip install -r requirements-pdf.txt`，也可单独安装 `PyMuPDF==1.27.2`。多个解释器并存时，用 `CADAI_PYTHON` 指定 `python.exe` 的完整路径。
+**矢量 PDF**　点“图/PDF”，切到目标页，清空文字要求后选原生导入。整页可以在本机处理。框选局部时会改用视觉模型重建。
+
+**本地文件**　保存过的 JSON 计划用 `AIPLAN` 直接绘制，无需 Python。渠道测点 CSV 用 `AICANALSECTION` 读取，水位按米输入，直接回车可只画断面。此命令使用 Python 3 标准库。
+
+处理 PDF 前在仓库根目录执行 `python -m pip install -r requirements-pdf.txt`。只下载了安装包时，可单独安装 `PyMuPDF==1.27.2`。多个解释器并存时，用 `CADAI_PYTHON` 指定 `python.exe` 的完整路径。
 
 **交给模型前**，请确认图纸允许发送给你配置的服务。密钥由当前 Windows 用户的 DPAPI 加密保存在本机。矢量 PDF 原生导入、本地计划和测点转换均可在本机完成。
 

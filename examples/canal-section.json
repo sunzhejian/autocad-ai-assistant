@@ -1,0 +1,79 @@
+{
+  "sourceUnit": "m",
+  "coordinateUnit": "source",
+  "commands": [
+    {
+      "type": "layer",
+      "name": "CADAI_SECTION_PROFILE",
+      "color": 7
+    },
+    {
+      "type": "polyline",
+      "points": [
+        [
+          0.0,
+          3.5
+        ],
+        [
+          3.0,
+          0.5
+        ],
+        [
+          7.0,
+          0.5
+        ],
+        [
+          10.0,
+          3.5
+        ],
+        [
+          12.0,
+          1.5
+        ],
+        [
+          14.0,
+          1.5
+        ],
+        [
+          16.0,
+          3.5
+        ]
+      ],
+      "closed": false,
+      "layer": "CADAI_SECTION_PROFILE"
+    },
+    {
+      "type": "layer",
+      "name": "CADAI_SECTION_WATER",
+      "color": 4
+    },
+    {
+      "type": "line",
+      "points": [
+        [
+          1.0,
+          2.5
+        ],
+        [
+          9.0,
+          2.5
+        ]
+      ],
+      "layer": "CADAI_SECTION_WATER"
+    },
+    {
+      "type": "line",
+      "points": [
+        [
+          11.0,
+          2.5
+        ],
+        [
+          15.0,
+          2.5
+        ]
+      ],
+      "layer": "CADAI_SECTION_WATER"
+    }
+  ]
+}

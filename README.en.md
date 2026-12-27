@@ -44,11 +44,11 @@ Draw a 600 × 300 cm twin box culvert with two 240 × 220 cm openings. No API ke
   </picture>
 </a>
 
-1. [Install the plug-in](#installation), open the [sample plan](examples/twin-box-culvert.json) and click **Download raw file** to save the JSON.
+1. [Install the plug-in](#installation), open the [culvert plan](examples/twin-box-culvert.json) and click **Download raw file**. You can also open **Raw** and press `Ctrl+S`.
 2. Start a blank millimeter drawing in AutoCAD. Enter `AIPLAN`, paste the full path to the JSON file and press Enter.
 3. Use `DIST` to measure the outside width. It should be **6,000 mm** in model space, with **600** displayed in the source unit of centimeters. Select the hatch to see both openings in one object.
 
-> The diagram illustrates the sample geometry. The plan uses demonstration dimensions and has been tested with both the v1.6.4 release and the v1.6.15 source build.
+> The diagram uses demonstration dimensions. Both the v1.6.4 release and the v1.6.15 source build produced three closed polylines, one hatch with two openings and four dimensions.
 
 <details>
 <summary>Try the same drawing with a text prompt</summary>
@@ -59,11 +59,25 @@ Configure a model, enter `AI` and send the prompt below. Compare the dimensions 
 
 </details>
 
+<details>
+<summary>Draw two waterlines from seven survey points</summary>
+
+The middle ridge rises above the water level. The two waterline segments stop on either side of it. The diagram shows the water level, crossing stations and lengths for this synthetic profile.
+
+![At an elevation of 2.5 m the two waterline segments span stations 1–9 m and 11–15 m.](docs/assets/canal-section.svg)
+
+- **Run the [canal plan](examples/canal-section.json).** In a blank millimeter drawing, enter `AIPLAN` and paste the full path to the JSON file. This also works on v1.6.4.
+- **Import the [survey CSV](examples/canal-section.csv).** In a second blank millimeter drawing, enter `AICANALSECTION`, select the CSV and enter `2.5` for the water level. This requires v1.6.12 or later and Python 3.
+
+Use `DIST` to check the lines. They should measure **8,000 mm** and **4,000 mm**. The shaded areas illustrate the water. The plug-in draws one profile polyline and two waterlines. [CSV format and interpolation](docs/canal-section-plan.en.md)
+
+</details>
+
 ## Installation
 
 Use **Windows x64, AutoCAD 2024 and .NET Framework 4.8**. The plug-in interface is in Chinese.
 
-1. Download the `win64.zip` archive and its matching `.sha256` file from [GitHub Releases](https://github.com/sunzhejian/autocad-ai-assistant/releases/latest).
+1. Download the archive ending in `-win64.zip` and its matching `.sha256` file from [GitHub Releases](https://github.com/sunzhejian/autocad-ai-assistant/releases/latest).
 2. Run `Get-FileHash -Algorithm SHA256 'path-to-archive.zip'` in PowerShell. Compare the hash with the checksum file, extract the entire archive and run `Install.cmd`.
 3. Save your work and restart AutoCAD. Open the **AI 制图** ribbon tab or enter `AI` at the command line.
 
@@ -71,13 +85,11 @@ Use **Windows x64, AutoCAD 2024 and .NET Framework 4.8**. The plug-in interface 
 
 ## Choose a workflow
 
-| Input | How to start | Requirements |
-| --- | --- | --- |
-| Text or sketch | Enter `AI` and describe the geometry and dimensions. Paste a screenshot or select one view. | An OpenAI Chat Completions-compatible service. Images require a vision model. |
-| Vector PDF | Select **图/PDF**, choose a page, clear the prompt and use native import. | Local Python and [PyMuPDF](requirements-pdf.txt). No model required. |
-| Scanned PDF or detail | Select the page or crop a view for reconstruction. Include the units, scale and relevant legend. | PDF dependencies and a vision model |
-| Local JSON | Enter `AIPLAN` and paste the path to a plan. | No model or Python required |
-| Canal survey CSV | Enter `AICANALSECTION`. Specify the water level in meters or press Enter to draw the profile alone. | v1.6.12 or later and the Python 3 standard library |
+**Text, sketches or scans.** Enter `AI` and configure a service compatible with OpenAI Chat Completions. Describe the geometry and dimensions, or paste an image and select a view. Images require a vision model. Include the units, scale and relevant legend.
+
+**Vector PDF.** Select **图/PDF**, choose a page, clear the prompt and use native import to process the full page locally. Cropping a detail switches to vision-based reconstruction.
+
+**Local files.** Run a JSON plan with `AIPLAN` without installing Python. For a canal survey CSV, enter `AICANALSECTION`. Specify the water level in meters or press Enter to draw only the profile. The CSV command uses the Python 3 standard library.
 
 For PDFs, run `python -m pip install -r requirements-pdf.txt` from the repository root or install `PyMuPDF==1.27.2` separately. Set `CADAI_PYTHON` to the full path to `python.exe` if you have multiple interpreters.
 
@@ -89,7 +101,7 @@ For PDFs, run `python -m pip install -r requirements-pdf.txt` from the repositor
 | --- | --- |
 | `AI` | Open the assistant, configure the endpoint, model and key, and send drafting requests |
 | `AIPLAN` | Run a saved drawing plan |
-| `AICANALSECTION` | Draw a survey profile and optional waterline segments from [CSV data](docs/canal-section-plan.md) |
+| `AICANALSECTION` | Draw a survey profile and optional waterline segments from [CSV data](docs/canal-section-plan.en.md) |
 | `AIPERF` / `AIPERFRESTORE` | Reduce live previews or restore the previous display settings |
 | `AIUI` / `AIUIOFF` | Restore the drafting interface and enable startup setup, or disable setup at the next launch |
 | `AIUIRESTORE` | Restore six backed-up startup preferences and disable automatic setup |

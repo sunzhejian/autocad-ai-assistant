@@ -42,6 +42,16 @@ class CanalSectionPlanTests(unittest.TestCase):
         lines = [c["points"] for c in json.loads(value)["commands"] if c["type"] == "line"]
         self.assertEqual(lines, [[[1, 2], [3, 2]], [[5, 2], [7, 2]]])
 
+    def test_readme_csv_reproduces_the_downloadable_plan(self):
+        examples = SCRIPT.parents[1] / "examples"
+        survey = (examples / "canal-section.csv").read_text(encoding="utf-8-sig")
+        plan = json.loads((examples / "canal-section.json").read_text(encoding="utf-8"))
+        run, value = self.run_cli(survey, level=2.5)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(value), plan)
+        lines = [c["points"] for c in plan["commands"] if c["type"] == "line"]
+        self.assertEqual(lines, [[[1, 2.5], [9, 2.5]], [[11, 2.5], [15, 2.5]]])
+
     def test_contiguous_water_is_merged_and_clipped_to_survey(self):
         run, value = self.run_cli(HEADER + "0,1\n2,0\n4,1\n6,3\n", level=2)
         self.assertEqual(run.returncode, 0, run.stderr)

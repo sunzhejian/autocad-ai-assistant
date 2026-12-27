@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="278" viewBox="0 0 840 278" role="img" aria-labelledby="title desc">
+  <title id="title">Canal section at an elevation of 2.5 m</title>
+  <desc id="desc">Seven profile points. The two horizontal waterline segments span stations 1 to 9 and 11 to 15 meters.</desc>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#0c1b35"/><stop offset="1" stop-color="#10385e"/>
+    </linearGradient>
+    <pattern id="grid" width="22" height="22" x="80" y="18" patternUnits="userSpaceOnUse">
+      <path d="M0 22V0h22" fill="none" stroke="#a8d2ff" stroke-opacity=".15"/>
+    </pattern>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#2ae0ce" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#228cd6" stop-opacity=".18"/>
+    </linearGradient>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0 9 4 0 8Z" fill="#70f7de"/>
+    </marker>
+  </defs>
+  <rect width="840" height="278" rx="14" fill="url(#paper)"/>
+  <rect width="840" height="278" rx="14" fill="url(#grid)"/>
+  <!-- The two axes use the same scale. x = 80 + 44 * station_m, y = 216 - 44 * elevation_m. -->
+  <g fill="none" stroke="#8bb9e4" stroke-width="1.5">
+    <path d="M80 216H784M80 211v10m704-10v10"/>
+    <path d="M124 65V220M476 65V220M564 65V220M740 65V220" stroke-dasharray="5 6"/>
+  </g>
+  <path fill="url(#water)" d="M124 106h352l-88 88H212ZM564 106h176l-44 44h-88Z"/>
+  <path fill="none" stroke="#eaf5ff" stroke-width="3.2" stroke-linejoin="round" d="M80 62 212 194H388L520 62 608 150H696L784 62"/>
+  <g fill="#0f3458" stroke="#eaf5ff" stroke-width="2.4">
+    <circle cx="80" cy="62" r="5"/><circle cx="212" cy="194" r="5"/>
+    <circle cx="388" cy="194" r="5"/><circle cx="520" cy="62" r="5"/>
+    <circle cx="608" cy="150" r="5"/><circle cx="696" cy="150" r="5"/><circle cx="784" cy="62" r="5"/>
+  </g>
+  <g fill="none" stroke="#70f7de">
+    <path d="M124 106H476M564 106H740" stroke-width="4"/>
+    <path d="M18 106h92" stroke-width="1.6" stroke-dasharray="5 4"/>
+    <path d="M124 58H476M564 58H740" stroke-width="1.6" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  </g>
+  <g fill="#70f7de">
+    <circle cx="124" cy="106" r="5"/><circle cx="476" cy="106" r="5"/>
+    <circle cx="564" cy="106" r="5"/><circle cx="740" cy="106" r="5"/>
+  </g>
+  <g font-family="Arial,Helvetica,sans-serif" font-size="23" fill="#eaf5ff" text-anchor="middle">
+    <g font-weight="700" fill="#82ffe4">
+      <text x="300" y="44">8 m</text><text x="652" y="44">4 m</text>
+      <text x="51" y="96">2.5 m</text>
+    </g>
+    <text x="124" y="250">1 m</text><text x="476" y="250">9 m</text>
+    <text x="564" y="250">11 m</text><text x="740" y="250">15 m</text>
+  </g>
+</svg>
