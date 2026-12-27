@@ -33,7 +33,10 @@
   <g fill="none" stroke="#70f7de">
     <path d="M124 106H476M564 106H740" stroke-width="4"/>
     <path d="M18 106h92" stroke-width="1.6" stroke-dasharray="5 4"/>
-    <path d="M124 58H476M564 58H740" stroke-width="1.6" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+    <g stroke-width="1.6" marker-start="url(#arrow)" marker-end="url(#arrow)">
+      <path d="M124 58H476"/>
+      <path d="M564 58H740"/>
+    </g>
   </g>
   <g fill="#70f7de">
     <circle cx="124" cy="106" r="5"/><circle cx="476" cy="106" r="5"/>
